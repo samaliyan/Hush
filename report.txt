@@ -1,0 +1,14 @@
+[exp 08:36:34] sms app: com.google.android.apps.messaging
+[exp 08:36:46] first start: tapped 'Use Messages without an account'
+[exp 08:36:52] first start: conversation list reached
+[exp 08:37:31] shown before delete
+[exp 08:37:37] deleted 3 rows
+[exp 08:42:41] after 5 min: sale 1 still shown
+[exp 08:47:46] after 10 min: sale 1 still shown
+[exp 08:48:09] after a new text in the same conversation: sale 1 GONE
+[exp 08:48:31] after a new text elsewhere: sale 2 still shown
+[exp 08:55:36] after 20 min: sale 3 still shown
+[exp 08:56:24] phone restarted
+[exp 08:56:30] after a restart: sale 3 still shown
+    versionName=messages.android_20240528_00_RC01_alldpi.x86_64.phone
+[exp 08:56:30] done
