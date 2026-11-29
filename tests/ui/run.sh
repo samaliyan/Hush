@@ -142,6 +142,21 @@ else
   log "(Persian text not in the store; checked in Removed texts below)"
 fi
 
+# 5b. A text delivered hours after it was sent (bulk lines do this), and a long multi-part Persian text
+adb emu sms pdu "$(python3 make_pdu.py 30004444 "Delayed panel sale" 3)" > /dev/null; log "sent a text dated 3 hours ago"
+expect_removed "Delayed panel sale" 30
+send +989351112233 "تخفیف ویژه بلک فرایدی برای همه محصولات فروشگاه تا پایان هفته با ارسال رایگان به سراسر کشور لغو۱۱"
+expect_removed "تخفیف ویژه بلک فرایدی" 30
+
+# 5c. Activity screen explains what happened
+open_app
+scroll_to "Activity"
+tap "Activity" "^Activity$"
+shot 07b_activity
+expect "Advertising from 30001234"
+expect "Kept a text from +989121234567"
+back
+
 # 6. Removed texts: listed, and one is restored
 open_app
 scroll_to "Removed texts"

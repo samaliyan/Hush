@@ -31,6 +31,11 @@ public final class MainActivity extends Screen {
     @Override protected void onResume() {
         super.onResume();
         rebuild();
+        // anything left over is removed whenever the app is opened
+        new Thread(() -> {
+            Cleaner.Result r = Cleaner.autoPass(this, "opening Hush");
+            if (r.removed > 0) onUi(this::rebuild);
+        }, "hush-open").start();
         Prefs p = new Prefs(this);
         if (updater != null && System.currentTimeMillis() - p.lastUpdateCheck() > UPDATE_CHECK_EVERY) updater.check(true);
     }
@@ -139,6 +144,9 @@ public final class MainActivity extends Screen {
         msgs.addView(ui.divider());
         msgs.addView(ui.row("Rules", "Always allow or always block senders and words.", null,
                 v -> startActivity(new Intent(this, RulesActivity.class))));
+        msgs.addView(ui.divider());
+        msgs.addView(ui.row("Activity", "What Hush did with each text, and why.", null,
+                v -> startActivity(new Intent(this, ActivityActivity.class))));
         content.addView(msgs);
 
         // ---- settings
@@ -240,7 +248,7 @@ public final class MainActivity extends Screen {
         }
         if (all && code == REQ_SMS) {
             SweepJob.schedule(this);
-            new Thread(() -> Cleaner.autoPass(this), "hush-first").start();
+            new Thread(() -> Cleaner.autoPass(this, "SMS access given"), "hush-first").start();
         }
         rebuild();
     }

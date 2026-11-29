@@ -14,9 +14,6 @@ import java.util.Map;
  * app, and "Clean up" in the app. Runs on a background thread; one pass at a time.
  */
 final class Cleaner {
-    /** How far back the automatic passes look (older messages are handled by "Clean up"). */
-    static final long AUTO_WINDOW_MS = 3L * 24 * 3600_000L;
-
     static final class Found {
         final SmsStore.Msg msg;
         final Rules.Verdict verdict;
@@ -38,15 +35,23 @@ final class Cleaner {
     private Cleaner() {
     }
 
-    /** Advertising messages received after {@code since}, newest first (nothing is removed). */
+    /** How many of the newest received texts every automatic pass looks at. */
+    static final int AUTO_ROWS = 500;
+
+    /** Advertising messages received after {@code since}, newest first (nothing is removed). Used by "Clean up". */
     static List<Found> find(Context c, long since, int limit) {
+        return classify(c, new SmsStore(c).inbox(since, limit));
+    }
+
+    /** Advertising among the given messages. */
+    static List<Found> classify(Context c, List<SmsStore.Msg> msgs) {
         SmsStore store = new SmsStore(c);
         Prefs prefs = new Prefs(c);
         Rules rules = prefs.rules();
         java.util.Set<String> restored = prefs.restored();
         Map<String, Boolean> contacts = new java.util.HashMap<>();
         List<Found> out = new ArrayList<>();
-        for (SmsStore.Msg m : store.inbox(since, limit)) {
+        for (SmsStore.Msg m : msgs) {
             if (!restored.isEmpty() && restored.contains(Prefs.key(m.sender, m.body))) continue;
             Rules.Verdict v = rules.check(m.sender, m.body, false);
             if (!v.remove) continue;
@@ -62,18 +67,21 @@ final class Cleaner {
         return out;
     }
 
-    /** Automatic pass: removes the advertising messages of the last days, if removing is switched on. */
-    static Result autoPass(Context c) {
-        return autoPass(c, System.currentTimeMillis() - AUTO_WINDOW_MS);
-    }
-
-    /** Automatic pass over the messages received after {@code since}. */
-    static Result autoPass(Context c, long since) {
+    /**
+     * Automatic pass over the newest {@link #AUTO_ROWS} received texts (by storage order, not by date), if
+     * removing is switched on. {@code trigger} names the cause for the Activity screen.
+     */
+    static Result autoPass(Context c, String trigger) {
         Result r = new Result();
         if (!new Prefs(c).enabled()) return r;
         synchronized (LOCK) {
-            return remove(c, find(c, since, 2000));
+            r = remove(c, classify(c, new SmsStore(c).newest(AUTO_ROWS)));
         }
+        if (r.removed > 0 || r.denied > 0) {
+            Vault.get(c).log(r.removed > 0 ? "Removed " + r.removed + (r.removed == 1 ? " text" : " texts") : "Could not remove",
+                    "Found by: " + trigger + (r.denied > 0 ? ". The phone refused to remove " + r.denied + "." : ""), r.denied > 0);
+        }
+        return r;
     }
 
     /** Removes the given messages (from "Clean up", after the user confirmed the list). */
@@ -94,7 +102,6 @@ final class Cleaner {
                     r.denied++;
                 }       // else: already removed by another pass meanwhile
             }
-            android.util.Log.i("Hush", "pass: removed " + r.removed + ", refused " + r.denied);
             if (r.removed > 0) {
                 prefs.addRemoved(r.removed);
                 prefs.setLastDenied(0);

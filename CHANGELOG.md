@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2
+
+- Finds texts that a bulk line delivers long after sending them (the phone dates them by the sending time, so they were not found among the latest texts).
+- If an advertising text is not in the message store at once, Hush checks again after 30 seconds, 2 minutes and 10 minutes.
+- A check every 15 minutes, and one each time Hush is opened, removes anything left over.
+- New Activity screen: what Hush did with each text, and why.
+
 ## 1.1
 
 - Your Block words now always win: a text with a blocked word is removed even if it looks like a bank text or login code.

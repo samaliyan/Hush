@@ -42,7 +42,7 @@ public final class NotifListener extends NotificationListenerService {
         }
         WORK.execute(() -> {
             try {
-                Cleaner.autoPass(this);
+                Cleaner.autoPass(this, "the messaging app's notification");
             } catch (Exception ignored) {
                 // permission taken away meanwhile
             }

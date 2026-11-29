@@ -86,13 +86,25 @@ final class SmsStore {
         }
     }
 
+    /**
+     * The newest received messages by storage order, whatever date they carry. Advertising from bulk lines is
+     * often delivered long after it was sent, and the store may date it by the sending time — so a search by
+     * date can miss a text that has only just arrived.
+     */
+    List<Msg> newest(int limit) {
+        return query(null, null, Telephony.Sms._ID + " DESC", limit);
+    }
+
     /** Received messages newer than {@code since} (ms), newest first, at most {@code limit}. */
     List<Msg> inbox(long since, int limit) {
+        return query(Telephony.Sms.DATE + " >= ?", new String[]{Long.toString(since)}, Telephony.Sms.DATE + " DESC", limit);
+    }
+
+    private List<Msg> query(String where, String[] args, String order, int limit) {
         List<Msg> out = new ArrayList<>();
         if (!canRead()) return out;
         String[] cols = {Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE};
-        try (Cursor c = ctx.getContentResolver().query(INBOX, cols, Telephony.Sms.DATE + " >= ?",
-                new String[]{Long.toString(since)}, Telephony.Sms.DATE + " DESC")) {
+        try (Cursor c = ctx.getContentResolver().query(INBOX, cols, where, args, order)) {
             if (c == null) return out;
             while (c.moveToNext() && out.size() < limit) {
                 Msg m = new Msg();

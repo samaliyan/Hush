@@ -13,7 +13,7 @@ import android.telephony.SmsMessage;
  * {@link SweepJob}, so a message stored later is still removed.
  */
 public final class SmsReceiver extends BroadcastReceiver {
-    private static final long WAIT_MS = 8000;
+    private static final long WAIT_MS = 9000;
 
     @Override public void onReceive(Context context, Intent intent) {
         if (!Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(intent.getAction())) return;
@@ -45,23 +45,51 @@ public final class SmsReceiver extends BroadcastReceiver {
 
     private static void handle(Context c, String sender, String body) throws InterruptedException {
         Prefs prefs = new Prefs(c);
-        boolean ad = prefs.enabled() && prefs.rules().check(sender, body, new SmsStore(c).isContact(sender)).remove;
+        Vault vault = Vault.get(c);
+        String from = sender == null ? "unknown sender" : sender;
+        Rules.Verdict v = prefs.rules().check(sender, body, new SmsStore(c).isContact(sender));
+        boolean ad = prefs.enabled() && v.remove;
         if (!ad) {
+            vault.log("Kept a text from " + from, snippet(body) + "\nWhy: " + (v.remove ? "removing is paused" : v.reason.label), false);
             if (prefs.soundForReal()) Alert.play(c);
             return;
         }
-        android.util.Log.i("Hush", "advertising text received");
+        vault.log("Advertising from " + from, snippet(body) + "\nWhy: " + v.reason.label, false);
         // Its notification is taken away as soon as the messaging app shows it.
         Cleaner.markRemoved(body);
         NotifListener.cancelMatching();
         String want = Rules.normalizeText(body);
-        long since = System.currentTimeMillis() - 5 * 60_000L;     // the store dates a text by its arrival (clock drift allowed)
-        long end = System.currentTimeMillis() + WAIT_MS;
+        long start = System.currentTimeMillis(), end = start + WAIT_MS;
         while (System.currentTimeMillis() < end) {
-            Cleaner.Result r = Cleaner.autoPass(c, since);
+            Cleaner.Result r = Cleaner.autoPass(c, "arrival of the text");
             if (contains(r.bodies, want) || contains(r.deniedBodies, want)) return;
             Thread.sleep(400);
         }
+        // Not in the store yet (or stored differently): explain it, and look again later.
+        vault.log("Not removed yet: " + from, explainMissing(c, sender, body) + "\nHush checks again in 30 s, 2 min and 10 min.", true);
+        SweepJob.scheduleFollowUps(c);
+    }
+
+    /** Why the text was not found: is there a stored text from this sender, and what do the rules say about it? */
+    private static String explainMissing(Context c, String sender, String body) {
+        String num = Rules.normalizeNumber(sender);
+        String name = Rules.normalizeText(sender);
+        Rules rules = new Prefs(c).rules();
+        for (SmsStore.Msg m : new SmsStore(c).newest(100)) {
+            boolean same = !num.isEmpty() ? num.equals(Rules.normalizeNumber(m.sender)) : name.equals(Rules.normalizeText(m.sender));
+            if (!same) continue;
+            Rules.Verdict v = rules.check(m.sender, m.body, false);
+            if (v.remove) return "The message store has it, but removing it did not work.";
+            return "The message store has a text from this sender, but stored differently, so the rules keep it ("
+                    + v.reason.label + "): " + snippet(m.body);
+        }
+        return "Hush cannot see this text in the message store (" + WAIT_MS / 1000 + " s after it arrived).";
+    }
+
+    static String snippet(String body) {
+        if (body == null) return "";
+        String t = body.replaceAll("\\s+", " ").trim();
+        return t.length() > 90 ? t.substring(0, 90) + "…" : t;
     }
 
     private static boolean contains(java.util.List<String> bodies, String want) {

@@ -51,6 +51,7 @@
         <activity android:name=".SetupActivity" android:exported="false" />
         <activity android:name=".CleanActivity" android:exported="false" />
         <activity android:name=".RemovedActivity" android:exported="false" />
+        <activity android:name=".ActivityActivity" android:exported="false" />
         <activity
             android:name=".RulesActivity"
             android:exported="false"

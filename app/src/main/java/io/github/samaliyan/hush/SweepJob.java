@@ -15,6 +15,11 @@ import android.provider.Telephony;
  */
 public final class SweepJob extends JobService {
     private static final int ID = 7001;
+    /** Later checks after an advertising text was not found at once (30 s, 2 min, 10 min). */
+    private static final int[] FOLLOW_UP_IDS = {7002, 7003, 7004};
+    private static final long[] FOLLOW_UP_DELAYS = {30_000L, 120_000L, 600_000L};
+    /** A pass every 15 minutes, in case a change of the store was not reported. Survives restarts. */
+    private static final int PERIODIC_ID = 7010;
 
     static void schedule(Context c) {
         try {
@@ -29,26 +34,58 @@ public final class SweepJob extends JobService {
                     .setTriggerContentMaxDelay(2000)
                     .build();
             js.schedule(job);
+            if (js.getPendingJob(PERIODIC_ID) == null) {
+                js.schedule(new JobInfo.Builder(PERIODIC_ID, new ComponentName(c, SweepJob.class))
+                        .setPeriodic(15 * 60_000L)
+                        .setPersisted(true)
+                        .build());
+            }
         } catch (Exception ignored) {
             // the next incoming message schedules it again
         }
     }
 
+    static void scheduleFollowUps(Context c) {
+        try {
+            JobScheduler js = c.getSystemService(JobScheduler.class);
+            if (js == null) return;
+            for (int i = 0; i < FOLLOW_UP_IDS.length; i++) {
+                js.schedule(new JobInfo.Builder(FOLLOW_UP_IDS[i], new ComponentName(c, SweepJob.class))
+                        .setMinimumLatency(FOLLOW_UP_DELAYS[i])
+                        .setOverrideDeadline(FOLLOW_UP_DELAYS[i] + 60_000L)
+                        .build());
+            }
+        } catch (Exception ignored) {
+            // the periodic pass still runs
+        }
+    }
+
+    private static String trigger(int id) {
+        if (id == PERIODIC_ID) return "the check every 15 minutes";
+        for (int i = 0; i < FOLLOW_UP_IDS.length; i++) {
+            if (id == FOLLOW_UP_IDS[i]) return "the later check after " + (FOLLOW_UP_DELAYS[i] >= 60_000 ? FOLLOW_UP_DELAYS[i] / 60_000 + " min" : FOLLOW_UP_DELAYS[i] / 1000 + " s");
+        }
+        return "a change in the message store";
+    }
+
     @Override public boolean onStartJob(final JobParameters params) {
         new Thread(() -> {
             try {
-                Cleaner.autoPass(this);
+                Cleaner.autoPass(this, trigger(params.getJobId()));
             } catch (Exception ignored) {
                 // permission taken away meanwhile
             }
             jobFinished(params, false);
-            schedule(getApplicationContext());
+            if (params.getJobId() == ID) schedule(getApplicationContext());
         }, "hush-sweep").start();
         return true;
     }
 
     @Override public boolean onStopJob(JobParameters params) {
-        schedule(getApplicationContext());
-        return false;
+        if (params.getJobId() == ID) {
+            schedule(getApplicationContext());
+            return false;
+        }
+        return true;        // a later check or the periodic pass: run it again
     }
 }
