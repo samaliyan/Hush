@@ -31,6 +31,16 @@ final class Cleaner {
     }
 
     private static final Object LOCK = new Object();
+    /** Texts really removed in the last minutes (normalised text → time), by any pass. */
+    private static final Map<String, Long> REMOVED_AT = new java.util.HashMap<>();
+
+    /** This text was removed (by any pass) at or after {@code since}. */
+    static boolean removedSince(String body, long since) {
+        synchronized (REMOVED_AT) {
+            Long t = REMOVED_AT.get(Rules.normalizeText(body));
+            return t != null && t >= since;
+        }
+    }
 
     private Cleaner() {
     }
@@ -103,6 +113,11 @@ final class Cleaner {
                 }       // else: already removed by another pass meanwhile
             }
             if (r.removed > 0) {
+                synchronized (REMOVED_AT) {
+                    long now = System.currentTimeMillis();
+                    REMOVED_AT.values().removeIf(t -> now - t > RECENT_MS);
+                    for (String b : r.bodies) REMOVED_AT.put(Rules.normalizeText(b), now);
+                }
                 prefs.addRemoved(r.removed);
                 prefs.setLastDenied(0);
                 for (String b : r.bodies) markRemoved(b);

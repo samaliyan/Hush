@@ -63,6 +63,7 @@ public final class SmsReceiver extends BroadcastReceiver {
         while (System.currentTimeMillis() < end) {
             Cleaner.Result r = Cleaner.autoPass(c, "arrival of the text");
             if (contains(r.bodies, want) || contains(r.deniedBodies, want)) return;
+            if (Cleaner.removedSince(body, start - 1000)) return;       // another pass was quicker
             Thread.sleep(400);
         }
         // Not in the store yet (or stored differently): explain it, and look again later.

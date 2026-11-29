@@ -112,17 +112,14 @@ shot 04_setup_done
 back
 shot 05_main_active
 expect "Active"
+# opening Hush removes what was left over
+expect_removed "Old sale before setup" 15
 
-# 4. Clean up old texts
+# 4. Clean up old texts (nothing left: the pass on opening was quicker)
 scroll_to "Clean up old texts"
 tap "Clean up old texts"
-wait_for "advertising text found" "^[0-9]+ advertising texts? found$" 20
-shot 06_clean_list
-expect "Old sale before setup"
-tap "Remove" "^Remove [0-9]+ texts?$"
-wait_for "Removed" "^Removed [0-9]+ texts?\.$" 20
-shot 07_cleaned
-expect_removed "Old sale before setup" 5
+wait_for "No advertising texts found." "" 20
+shot 06_clean_up
 back
 
 # 5. Texts arriving now
@@ -153,8 +150,12 @@ open_app
 scroll_to "Activity"
 tap "Activity" "^Activity$"
 shot 07b_activity
-expect "Advertising from 30001234"
-expect "Kept a text from +989121234567"
+expect "Advertising from +989351112233"
+expect "Found by: arrival of the text"
+scroll_to "Kept a text from +989121234567"
+scroll_to "Advertising from 30001234"
+scroll_to "Found by: opening Hush"
+if [ -n "$(nfind "" "^Not removed yet")" ]; then fail "Activity shows a 'Not removed yet' entry"; fi
 back
 
 # 6. Removed texts: listed, and one is restored

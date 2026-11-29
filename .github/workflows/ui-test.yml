@@ -1,7 +1,7 @@
 name: UI test (emulator)
 
 # Full on-device test: run by hand before a release (Actions → UI test → Run workflow), or by pushing to the
-# branch ui-test. It sends real texts to Android 14 and 15 emulators, checks which ones the app removes
+# branch ui-test. It sends real texts to an Android 15 emulator, checks which ones the app removes
 # (in the phone's message store), drives every screen, takes screenshots and fails on any crash.
 # Results go to the branch ui-results-<api>.
 on:
@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35]
+        # Android 15, the phone's own version (the Android 14 emulator's launcher hangs on the GitHub runners)
+        api: [35]
     steps:
       - uses: actions/checkout@v4
 
