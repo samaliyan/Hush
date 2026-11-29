@@ -69,23 +69,13 @@ final class Rules {
     private static final String SEP = "[ \\t:=\\-_./()\\[\\]«»\"'*،,؛;#]|\\p{So}";
 
     /**
-     * The unsubscribe code: "لغو" (or "انصراف"), at most a few marks or filler words, a number of 1–3 digits, and
-     * then the end of the line, a mark, or "را ارسال …". The end matters: "هزینه لغو: 15,000 تومان", "جلسه لغو،
-     * به 15 آذر" and "در صورت انصراف 10 درصد" are not codes. Also the reverse forms "ارسال 11 جهت لغو" and a line
-     * "11 لغو". (The repeat is limited, so a long run of marks cannot overflow the stack.)
-     */
-    /** What may follow a number that is a fee, a date, an amount, a count — not a code. */
-    private static final String NOT_CODE = "[ \\t]*([,٬./:\\-][0-9]|[%٪]|(درصد|تومان|ریال|هزار|میلیون|تا|نفر|عدد|مورد|قلم|کالا|سفارش"
-            + "|بلیط|بار|نوبت|جلسه|کلاس|پرواز|دقیقه|ثانیه|ساعت|صبح|ظهر|عصر|شب|روز|ماه|سال|فروردین|اردیبهشت|خرداد|تیر|مرداد"
-            + "|شهریور|مهر|آبان|آذر|دی|بهمن|اسفند)(?!\\p{L}))";
-
-    /**
      * The unsubscribe code: "لغو" (or "انصراف"), at most a few marks or filler words, and a number of 1–3 digits.
      * <ul>
-     *   <li>Any code: then the end of the line, a mark, or "را ارسال …". So "هزینه لغو: 15,000 تومان", "جلسه لغو،
-     *       به 15 آذر" and "در صورت انصراف 10 درصد" are not codes.</li>
-     *   <li>The usual code 11: also with more text after it on the line ("لغو11 www.shop.ir"), unless that text
-     *       makes it an amount, a date or a count.</li>
+     *   <li>Any code: then the end of the line, a mark, or "را ارسال …" / "بزنید". So "هزینه لغو: 15,000 تومان",
+     *       "جلسه لغو، به 15 آذر", "کلاس لغو، 15/8" and "در صورت انصراف 10 درصد" are not codes.</li>
+     *   <li>The usual code 11 with more text after it on the line, only with positive signs: written together
+     *       with the word ("لغو11 فروشگاه ما"), or followed by a link or a Latin name ("لغو 11 www.shop.ir",
+     *       "لغو 11 Digikala"). Not "لغو، 11 فردا میبینمت" or "انصراف 11 هزارتومان".</li>
      *   <li>The reverse forms "ارسال 11 جهت لغو", "عدد 11 را برای لغو ارسال کنید" (not "با کد 125 لغو شد"), and a
      *       line "11 لغو".</li>
      * </ul>
@@ -93,10 +83,11 @@ final class Rules {
      */
     private static final Pattern UNSUBSCRIBE = Pattern.compile(
             "(لغو|انصراف)(" + SEP + "|" + FILL + "){0,12}+"
-                    + "([0-9]{1,3}(?![0-9]|[,٬./:\\-][0-9])[ \\t]*($|\\n|[^\\p{L}\\p{N}\\s%٪]|(را |رو )?(ارسال|بفرست|پیامک|به ))"
-                    + "|11(?![0-9])(?!" + NOT_CODE + "))"
+                    + "[0-9]{1,3}(?![0-9]|[,٬./:\\-][0-9])[ \\t]*($|\\n|[^\\p{L}\\p{N}\\s%٪]|(را |رو )?(ارسال|بفرست|پیامک|بزن|به ))"
+                    + "|(لغو|انصراف)11(?![0-9]|[,٬./:\\-][0-9])"
+                    + "|(لغو|انصراف)[ \\t]*[:=]?[ \\t]*11[ \\t]+(https?://|www\\.|[a-z])"
                     + "|(ارسال|عدد|کد|بفرستید)[ \\t:]*[0-9]{1,3}(?![0-9])[ \\t]*(را |رو )?(جهت|برای)[ \\t]*(لغو|انصراف)"
-                    + "(?![ \\t]*(شد|شده|گردید|می ?شود)(?!\\p{L}))"
+                    + "[ \\t]*($|\\n|[^\\p{L}\\p{N}\\s]|ارسال|بفرست|پیامک|کنید)"
                     + "|(^|\\n)[ \\t]*[0-9]{1,3}[ \\t]*(لغو|انصراف)[ \\t]*($|\\n)");
 
     /** Login / verification code words, in Persian and English (kept only together with {@link #CODE_DIGITS}). */
