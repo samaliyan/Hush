@@ -232,7 +232,10 @@ final class Cleaner {
             RECENT_DATES.removeIf(d -> now - d[1] > RECENT_MS);
             for (long date : dates) RECENT_DATES.add(new long[]{date, now});
             // only the newest texts can still have a notification; a big clean-up must not make this list huge
-            while (RECENT_DATES.size() > 300) RECENT_DATES.remove(0);
+            if (RECENT_DATES.size() > 300) {
+                RECENT_DATES.sort((x, y) -> Long.compare(y[0], x[0]));      // newest message first
+                RECENT_DATES.subList(300, RECENT_DATES.size()).clear();
+            }
         }
     }
 

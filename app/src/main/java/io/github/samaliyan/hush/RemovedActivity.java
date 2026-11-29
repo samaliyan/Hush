@@ -15,6 +15,8 @@ import java.util.Set;
 /** Copies of the removed texts (last {@link Vault#KEEP_DAYS} days), each can be put back. */
 public final class RemovedActivity extends Screen {
     private final Set<Long> busy = new HashSet<>();
+    /** Copies being restored right now, by any screen (a turned screen is a new one). */
+    private static final Set<Long> RESTORING = new HashSet<>();
 
     @Override String title() {
         return "Removed texts";
@@ -104,29 +106,35 @@ public final class RemovedActivity extends Screen {
     }
 
     private void restore(final Vault.Item i, final boolean allowSender) {
-        if (!busy.add(i.id)) return;            // a second tap, or a second dialog
+        if (busy.contains(i.id)) return;        // a second tap, or a second dialog
+        synchronized (RESTORING) {
+            if (!RESTORING.add(i.id)) return;   // the same copy, from an earlier (turned) screen
+        }
+        busy.add(i.id);
         rebuild();
         new Thread(() -> {
-            Prefs prefs = new Prefs(this);
-            Vault vault = Vault.get(this);
             boolean ok;
-            // Taking the copy out first makes a restore happen only once, even from a second screen.
-            if (!vault.delete(i.id)) {
-                ok = true;              // already restored
-            } else {
+            try {
+                Prefs prefs = new Prefs(this);
+                Vault vault = Vault.get(this);
                 // remembered first, so the store watcher never removes it again
+                String key = Prefs.key(i.sender, i.body);
+                boolean hadKey = prefs.restored().contains(key);
                 prefs.addRestored(i.sender, i.body);
+                // put back first, then take the copy out: the text is never in neither place
                 ok = new SmsStore(this).restore(i.sender, i.body, i.date);
                 if (ok) {
+                    vault.delete(i.id);
                     if (allowSender) prefs.addAllowNumber(i.sender);
                     prefs.addRemoved(-1);       // the counters count texts that stayed removed
-                } else {
+                } else if (!hadKey) {
                     prefs.removeRestored(i.sender, i.body);
-                    try {
-                        vault.add(i.sender, i.body, i.date, i.reason, i.removedAt);
-                    } catch (RuntimeException e) {
-                        android.util.Log.w("Hush", "copy not put back: " + e);
-                    }
+                }
+            } catch (RuntimeException e) {
+                ok = false;
+            } finally {
+                synchronized (RESTORING) {
+                    RESTORING.remove(i.id);
                 }
             }
             final boolean done = ok;

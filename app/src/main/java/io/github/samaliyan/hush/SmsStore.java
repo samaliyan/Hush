@@ -127,9 +127,12 @@ final class SmsStore {
      * @return true when the message was removed.
      */
     boolean delete(Msg m) {
+        // Android's message store ignores a condition on content://sms/<id>, and a condition on content://sms
+        // would leave the conversation list unchanged; so the message is checked first and then removed by its
+        // number (under Cleaner's lock, a few milliseconds later).
+        if (!exists(m)) return false;
         try {
-            return ctx.getContentResolver().delete(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)),
-                    same(m), sameArgs(m)) > 0;
+            return ctx.getContentResolver().delete(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)), null, null) > 0;
         } catch (Exception e) {
             return false;
         }

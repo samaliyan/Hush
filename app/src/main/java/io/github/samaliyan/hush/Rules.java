@@ -74,10 +74,29 @@ final class Rules {
      * به 15 آذر" and "در صورت انصراف 10 درصد" are not codes. Also the reverse forms "ارسال 11 جهت لغو" and a line
      * "11 لغو". (The repeat is limited, so a long run of marks cannot overflow the stack.)
      */
+    /** What may follow a number that is a fee, a date, an amount, a count — not a code. */
+    private static final String NOT_CODE = "[ \\t]*([,٬./:\\-][0-9]|[%٪]|(درصد|تومان|ریال|هزار|میلیون|تا|نفر|عدد|مورد|قلم|کالا|سفارش"
+            + "|بلیط|بار|نوبت|جلسه|کلاس|پرواز|دقیقه|ثانیه|ساعت|صبح|ظهر|عصر|شب|روز|ماه|سال|فروردین|اردیبهشت|خرداد|تیر|مرداد"
+            + "|شهریور|مهر|آبان|آذر|دی|بهمن|اسفند)(?!\\p{L}))";
+
+    /**
+     * The unsubscribe code: "لغو" (or "انصراف"), at most a few marks or filler words, and a number of 1–3 digits.
+     * <ul>
+     *   <li>Any code: then the end of the line, a mark, or "را ارسال …". So "هزینه لغو: 15,000 تومان", "جلسه لغو،
+     *       به 15 آذر" and "در صورت انصراف 10 درصد" are not codes.</li>
+     *   <li>The usual code 11: also with more text after it on the line ("لغو11 www.shop.ir"), unless that text
+     *       makes it an amount, a date or a count.</li>
+     *   <li>The reverse forms "ارسال 11 جهت لغو", "عدد 11 را برای لغو ارسال کنید" (not "با کد 125 لغو شد"), and a
+     *       line "11 لغو".</li>
+     * </ul>
+     * (The repeat is limited, so a long run of marks cannot overflow the stack.)
+     */
     private static final Pattern UNSUBSCRIBE = Pattern.compile(
-            "(لغو|انصراف)(" + SEP + "|" + FILL + "){0,12}+[0-9]{1,3}"
-                    + "(?![0-9]|[,٬.][0-9])[ \\t]*($|\\n|[^\\p{L}\\p{N}\\s%٪]|(را |رو )?(ارسال|بفرست|پیامک|به ))"
-                    + "|(ارسال|عدد|کد|بفرستید)[ \\t:]*[0-9]{1,3}(?![0-9])[ \\t]*(را |رو )?(جهت|برای)?[ \\t]*(لغو|انصراف)"
+            "(لغو|انصراف)(" + SEP + "|" + FILL + "){0,12}+"
+                    + "([0-9]{1,3}(?![0-9]|[,٬./:\\-][0-9])[ \\t]*($|\\n|[^\\p{L}\\p{N}\\s%٪]|(را |رو )?(ارسال|بفرست|پیامک|به ))"
+                    + "|11(?![0-9])(?!" + NOT_CODE + "))"
+                    + "|(ارسال|عدد|کد|بفرستید)[ \\t:]*[0-9]{1,3}(?![0-9])[ \\t]*(را |رو )?(جهت|برای)[ \\t]*(لغو|انصراف)"
+                    + "(?![ \\t]*(شد|شده|گردید|می ?شود)(?!\\p{L}))"
                     + "|(^|\\n)[ \\t]*[0-9]{1,3}[ \\t]*(لغو|انصراف)[ \\t]*($|\\n)");
 
     /** Login / verification code words, in Persian and English (kept only together with {@link #CODE_DIGITS}). */
@@ -99,11 +118,11 @@ final class Rules {
     private static final Pattern BANK = Pattern.compile(
             "(مانده|موجودی|برداشت|واریزی?|انتقال|(?i:mande|balance|bardasht|variz))"
                     + "(\\s+(حساب|شما|از|به|کارت|وجه|مبلغ|ریالی)){0,2}\\s*[:：=]?\\s*[+-]?" + AMOUNT
-                    + "|(مانده|موجودی)\\s*[:：]\\s*[+-]?[0-9]+"
+                    + "|مانده\\s*[:：]\\s*[+-]?[0-9]+"
                     + "|مبلغ\\s*[:：]?\\s*[+-]?" + AMOUNT + "\\s*[+-]?\\s*ریال");
 
     /** Messages of the courts and similar official services: always kept. */
-    private static final Pattern OFFICIAL = Pattern.compile("ابلاغیه|سامانه ثنا|دادگستری|قوه قضاییه");
+    private static final Pattern OFFICIAL = Pattern.compile("ابلاغیه|سامانه ثنا|قوه قضاییه");
 
     private final List<String> allowNumbers, allowNames;
     private final List<String> blockNumbers, blockNames;
@@ -193,7 +212,10 @@ final class Rules {
      */
     private static final Pattern TRANSACTION = p(
             "(ثبت|انجام|فعال|صادر|واریز|تصویب|پرداخت|تحویل|ارسال|لغو|شارژ|تمدید|رزرو) (شد|گردید)"
-                    + "|پیگیری|رسید|قبض|سررسید|معوق|مصرف شده|سفارش شما|سفر شما|حساب شما|کارت شما|تراکنش|نوبت");
+                    + "|پیگیری|قبض|سررسید|معوق|مصرف شده|سفارش شما|سفر شما|حساب شما|کارت شما|تراکنش"
+                    // "رسید" as a receipt ("رسید: …", "رسید سفر"), not as "arrived" ("فصل حراج فرا رسید!", "برسید")
+                    + "|(?<!\\p{L})رسید(?=\\s*[:：]|\\s+(سفر|پرداخت|خرید|تراکنش|شما))"
+                    + "|(?<!\\p{L})نوبت (شما )?(در|برای|فردا|امروز|ساعت|ثبت|رزرو)");
 
     private static final Pattern LINK = p("(?i:https?://|www\\.|\\b[a-z0-9-]+\\.(com|ir|io|net|org|me|link|ly|co|app|shop|store|site|online|xyz|info)\\b)");
     /** Link shorteners and click trackers: real messages from people almost never use them. */
@@ -395,12 +417,15 @@ final class Rules {
 
     /**
      * One of the words is in the text at the start of a word ("وام" is found in "وام" and "وامی", but not in
-     * "اقوام"; "11" not inside "481123").
+     * "اقوام"); a number not inside a longer number ("11" is found in "لغو11", not in "481123").
      */
     static boolean containsAny(String text, List<String> words) {
         for (String w : words) {
             for (int i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) {
-                if (i == 0 || !Character.isLetterOrDigit(text.charAt(i - 1)) || !Character.isLetterOrDigit(w.charAt(0))) return true;
+                if (i == 0) return true;
+                char before = text.charAt(i - 1), first = w.charAt(0);
+                // a word does not start inside another word; a number not inside another number ("11" in "لغو11" is fine)
+                if (Character.isLetter(first) ? !Character.isLetter(before) : !Character.isDigit(first) || !Character.isDigit(before)) return true;
             }
         }
         return false;

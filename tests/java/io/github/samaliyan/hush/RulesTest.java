@@ -20,6 +20,7 @@ public final class RulesTest {
         hiddenMarks();
         smart();
         audit();
+        audit2();
         System.out.println("RulesTest: " + passes + " passed, " + fails + " failed");
         if (fails > 0) System.exit(1);
     }
@@ -243,6 +244,26 @@ public final class RulesTest {
         check(w, "+989121234567", "وام فوری", true, Rules.Reason.BLOCKED_WORD);
         check(w, "+989121234567", "وامی بدون ضامن", true, Rules.Reason.BLOCKED_WORD);
         check(w, "BANKMELLAT-ADS", "hello", true, Rules.Reason.BLOCKED_SENDER);
+    }
+
+    /** Cases from the second review. */
+    static void audit2() {
+        keepAny("Digikala", "سفارش شما با کد 125 لغو شد.");
+        keepAny("Snapp", "سفر شما با کد 512 لغو گردید");
+        keepAny("Alibaba", "رزرو با کد 98 لغو شد");
+        keepAny("Post", "مرسوله ارسال 2 لغو شد");
+        keepAny("+989121234567", "لغو 2 مورد از سفارش");
+        keepAny("+989121234567", "کلاس فردا لغو، 15/8 برگزار میشه");
+        keepAny("+989121234567", "جلسه لغو شد، 11:30 تماس بگیر");
+        keepAny("+989121234567", "پرواز لغو 11-12 جابجا شد");
+        remove("Shop", "تخفیف\nلغو11 www.digikala.com", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("Shop", "تخفیف ۵۰٪ لغو۱۱ فروشگاه ما", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("Shop", "تخفیف ویژه لغو11 Digikala", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("Shop", "تخفیف ویژه لغو 11 بزنید", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("Irancell", "فصل حراج فرا رسید! 50% تخفیف 🎁🎁 www.irancell.ir", Rules.Reason.AD_CONTENT);
+        remove("HAMRAH AVAL", "جشنواره قرعه کشی جایزه 🎁🎁 hamrahaval.ir تا به آرزوهایتان برسید!!", Rules.Reason.AD_CONTENT);
+        Rules w = new Rules(NONE, NONE, NONE, list("11"), true);
+        check(w, "+989121234567", "حراج لغو11 شد", true, Rules.Reason.BLOCKED_WORD);
     }
 
     private static void keepAny(String from, String body) {

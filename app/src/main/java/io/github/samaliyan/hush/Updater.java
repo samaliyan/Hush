@@ -277,11 +277,13 @@ final class Updater {
             android.content.pm.PackageManager pm = act.getPackageManager();
             android.content.pm.Signature[] mine, theirs;
             if (Build.VERSION.SDK_INT >= 28) {
-                PackageInfo a = pm.getPackageArchiveInfo(apk.getAbsolutePath(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
-                PackageInfo b = pm.getPackageInfo(act.getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
-                if (a == null || a.signingInfo == null || b.signingInfo == null) return false;
-                theirs = a.signingInfo.getApkContentsSigners();
-                mine = b.signingInfo.getApkContentsSigners();
+                // Android 9–11 fill in an archive's certificates only with GET_SIGNATURES
+                int flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES | android.content.pm.PackageManager.GET_SIGNATURES;
+                PackageInfo a = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+                PackageInfo b = pm.getPackageInfo(act.getPackageName(), flags);
+                if (a == null) return false;
+                theirs = a.signingInfo != null ? a.signingInfo.getApkContentsSigners() : a.signatures;
+                mine = b.signingInfo != null ? b.signingInfo.getApkContentsSigners() : b.signatures;
             } else {
                 PackageInfo a = pm.getPackageArchiveInfo(apk.getAbsolutePath(), android.content.pm.PackageManager.GET_SIGNATURES);
                 PackageInfo b = pm.getPackageInfo(act.getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES);

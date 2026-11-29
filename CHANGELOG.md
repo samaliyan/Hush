@@ -12,7 +12,7 @@ After a full independent review of the app:
 - A text is removed only if it is still the same text: a list in "Clean up" can be minutes old, and the phone may give the number of a removed text to a new one.
 - A long "Clean up" no longer holds up incoming texts, and is shown on the Activity screen.
 - Restore: a double tap no longer puts a text back twice; if Android refuses, nothing else is changed.
-- Persian texts are aligned to the right.
+- Your Block words: a number is found after a word too ("11" in "لغو11"), not inside a longer number.
 - Updates: the downloaded file must be signed by the same key as the installed app, or it is not installed. Hush never asks you to uninstall it.
 - Smaller fixes: background checks no longer cancel each other; a crash in the notification listener cannot stop the app; "Clean up" searches again after SMS access is given.
 

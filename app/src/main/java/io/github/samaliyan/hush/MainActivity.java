@@ -156,7 +156,13 @@ public final class MainActivity extends Screen {
         set.addView(ui.switchRow("Remove advertising texts", null, prefs.enabled(), (s, on) -> {
             prefs.setEnabled(on);
             // advertising that arrived while it was off is removed now
-            if (on) new Thread(() -> Cleaner.autoPass(getApplicationContext(), "switching removing on"), "hush-on").start();
+            if (on) new Thread(() -> {
+                try {
+                    Cleaner.autoPass(getApplicationContext(), "switching removing on");
+                } catch (RuntimeException ignored) {
+                    // the next trigger tries again
+                }
+            }, "hush-on").start();
             rebuild();
         }));
         set.addView(ui.divider());
