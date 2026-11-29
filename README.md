@@ -15,7 +15,8 @@ adb shell appops set io.github.samaliyan.hush WRITE_SMS allow
 It stays after restarts and app updates. The app shows step-by-step instructions (Permission to remove).
 
 A text is removed when it has an unsubscribe code (لغو۱۱, لغو 11 …), comes from an advertising line
-(numbers starting with 1000, 2000, 3000, 5000; can be switched off), or matches your Block lists.
+(numbers starting with 1000, 2000, 3000, 5000; can be switched off), matches your Block lists, or reads like advertising (offer words such as تخفیف، قسط، هدیه together with a link or
+emojis; "Smart detection", can be switched off).
 Login codes, bank texts, texts from contacts and your Allow lists are always kept.
 Removed texts are copied into the app for 7 days and can be restored.
 

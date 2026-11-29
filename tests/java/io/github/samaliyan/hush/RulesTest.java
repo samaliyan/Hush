@@ -17,6 +17,8 @@ public final class RulesTest {
         keeps();
         userLists();
         adLinesOff();
+        hiddenMarks();
+        smart();
         System.out.println("RulesTest: " + passes + " passed, " + fails + " failed");
         if (fails > 0) System.exit(1);
     }
@@ -125,6 +127,46 @@ public final class RulesTest {
         Rules r = new Rules(NONE, NONE, NONE, NONE, false);
         check(r, "30001234", "Big sale today only", false, Rules.Reason.NONE);
         check(r, "30001234", "Big sale لغو11", true, Rules.Reason.UNSUBSCRIBE_CODE);
+    }
+
+    /** Bulk senders hide invisible characters in the unsubscribe code; the phone shows the same text. */
+    static void hiddenMarks() {
+        String ad = "نوین چرم\nروز زن مبارک\nتخفیف تا70%\n";
+        remove("700712", ad + "لغو\u00A011", Rules.Reason.UNSUBSCRIBE_CODE);                 // no-break space
+        remove("700712", ad + "\u202Bلغو\u202C11", Rules.Reason.UNSUBSCRIBE_CODE);           // direction embedding
+        remove("700712", ad + "لغو\u206611\u2069", Rules.Reason.UNSUBSCRIBE_CODE);           // direction isolate
+        remove("700712", ad + "\uFEDF\uFED0\uFEEE11", Rules.Reason.UNSUBSCRIBE_CODE);       // presentation forms
+        remove("700712", ad + "لغو\uFF11\uFF11", Rules.Reason.UNSUBSCRIBE_CODE);             // full-width digits
+        remove("700712", ad + "لغو\uFEFF11", Rules.Reason.UNSUBSCRIBE_CODE);                  // BOM
+        remove("700712", ad + "لغو\u061C11", Rules.Reason.UNSUBSCRIBE_CODE);                  // Arabic letter mark
+        remove("700712", ad + "لغو\u200B11", Rules.Reason.UNSUBSCRIBE_CODE);                  // zero-width space
+        remove("700712", ad + "لغو ➡️ 11", Rules.Reason.UNSUBSCRIBE_CODE);                    // an emoji between
+        remove("+989998762659", "مارال چرم🦌\nبرای مادر❤️\n%35تا70%OFF🔥\n📍شریعتی نبش یخچال\nلغو11", Rules.Reason.UNSUBSCRIBE_CODE);
+        eq(Rules.normalizeText("a\u00A0\u2009 b\u202A"), "a b");
+        eq(Rules.normalizeNumber("\u202A+98 912 123 4567\u202C"), "9121234567");
+    }
+
+    static void smart() {
+        // the operator's offer from the screenshot: no unsubscribe code, sender is a name
+        remove("HAMRAH AVAL", "هدیه روز مادر رو ۶ قسطه بخر! 🛒🤩\n۲۰ میلیون تومان اعتبار خرید ۶ قسطه اوانو بهت تعلق گرفته! 🎉\n\n"
+                + "با اوانو کارت از همه فروشگاه‌های حضوری و آنلاین خرید کن؛ از پوشاک و کیف‌وکفش تا وسایل خونه!\n"
+                + "❌ بدون نیاز به پرداخت پول هنگام خرید 😍\n🎁 اولین خرید = ۲ گیگ اینترنت رایگان\n"
+                + "🏆 خرید و بازپرداخت = امتیاز برای جایزه ۱۰ میلیاردی\n\nفعال‌سازی سریع 🧡👇\nhttps://click.adtrace.io/akgyd6p\n\n"
+                + "پشتیبانی اعتبار اوانو: 091299976", Rules.Reason.AD_CONTENT);
+        remove("700712", "نوین چرم\nروز زن مبارک\nتخفیف تا70%\nحضوری و آنلاین\nشارژ محصولات زنانه\nnovinleather.com\nخرید 4قسطی با اسنپ پی", Rules.Reason.AD_CONTENT);
+        remove("Irancell", "جشنواره یلدا! بسته اینترنت هدیه با ۵۰٪ تخفیف، همین حالا فعال‌سازی کنید", Rules.Reason.AD_CONTENT);
+        remove("+989121234567", "🔥🔥🔥 حراج ویژه تا ۷۰٪ تخفیف فقط امروز 🔥", Rules.Reason.AD_CONTENT);
+        // real messages stay
+        keep("HAMRAH AVAL", "مشترک گرامی، مبلغ قبض شما 125,000 ریال است. مهلت پرداخت 1403/09/10", Rules.Reason.NONE);
+        keep("HAMRAH AVAL", "بسته اینترنت شما به پایان رسید.", Rules.Reason.NONE);
+        keep("+989121234567", "سلام، این فروشگاه الان ۵۰٪ تخفیف داره، ارسالش هم رایگانه", Rules.Reason.NONE);  // a friend
+        keep("+989121234567", "تولدت مبارک! 🎉🎂❤️ عکسا رو گذاشتم www.photos.com", Rules.Reason.NONE);
+        keep("Snapp", "سفر شما با ۲۰٪ تخفیف ثبت شد. کد پیگیری 1234", Rules.Reason.NONE);
+        keep("HAMRAH AVAL", "کد تایید شما 48213 است. هدیه ویژه رایگان!", Rules.Reason.CODE_OR_BANK);
+        keep("BankMellat", "واریز: 2,000,000 ریال جایزه قرعه کشی ویژه", Rules.Reason.CODE_OR_BANK);
+        // switched off
+        Rules off = new Rules(NONE, NONE, NONE, NONE, true, false);
+        check(off, "Irancell", "جشنواره یلدا! بسته اینترنت هدیه با ۵۰٪ تخفیف، همین حالا فعال‌سازی کنید", false, Rules.Reason.NONE);
     }
 
     // ------------------------------------------------------------------

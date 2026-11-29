@@ -197,7 +197,9 @@ final class Cleaner {
     static boolean sameText(String a, String b) {
         if (a.equals(b)) return true;
         String shorter = a.length() < b.length() ? a : b, longer = a.length() < b.length() ? b : a;
+        // normalizeText turns "…" into "..."
         if (shorter.endsWith("…")) shorter = shorter.substring(0, shorter.length() - 1).trim();
+        else if (shorter.endsWith("...")) shorter = shorter.substring(0, shorter.length() - 3).trim();
         return shorter.length() >= 12 && longer.startsWith(shorter);
     }
 }

@@ -162,6 +162,11 @@ public final class MainActivity extends Screen {
                 "Also remove texts from numbers that start with 1000, 2000, 3000 or 5000. Login codes and bank texts from them are kept.",
                 prefs.adLines(), (s, on) -> prefs.setAdLines(on)));
         set.addView(ui.divider());
+        set.addView(ui.switchRow("Smart detection",
+                "Also remove advertising that has no unsubscribe code (operators, shops): offers, discounts, instalments, "
+                        + "gifts and links together. Contacts, login codes and bank texts are kept.",
+                prefs.smart(), (s, on) -> prefs.setSmart(on)));
+        set.addView(ui.divider());
         set.addView(ui.switchRow("Sound only for real texts",
                 "Android plays the sound before a text can be removed. With this on, " + appName
                         + " stays silent and Hush plays the sound only for texts it keeps.",

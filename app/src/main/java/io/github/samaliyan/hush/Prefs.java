@@ -25,6 +25,10 @@ final class Prefs {
     boolean adLines() { return p.getBoolean("ad_lines", true); }
     void setAdLines(boolean v) { p.edit().putBoolean("ad_lines", v).apply(); }
 
+    /** "Smart detection": advertising without an unsubscribe code is recognised by its wording. */
+    boolean smart() { return p.getBoolean("smart", true); }
+    void setSmart(boolean v) { p.edit().putBoolean("smart", v).apply(); }
+
     /** Hush plays the sound for real messages (the messaging app is set to silent by the user). */
     boolean soundForReal() { return p.getBoolean("sound_real", false); }
     void setSoundForReal(boolean v) { p.edit().putBoolean("sound_real", v).apply(); }
@@ -50,7 +54,7 @@ final class Prefs {
     }
 
     Rules rules() {
-        return new Rules(allowNumbers(), blockNumbers(), allowWords(), blockWords(), adLines());
+        return new Rules(allowNumbers(), blockNumbers(), allowWords(), blockWords(), adLines(), smart());
     }
 
     private List<String> lines(String key) {

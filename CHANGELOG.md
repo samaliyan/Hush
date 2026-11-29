@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3
+
+- Unsubscribe codes hidden with invisible characters are now found. Some bulk senders put direction marks, no-break spaces or special letter forms into "لغو۱۱"; the phone shows the same text, but Hush did not recognise it.
+- New: Smart detection (on by default). Advertising without an unsubscribe code, as operators (HAMRAH AVAL, Irancell) and many shops send it, is recognised by its wording: offer words (تخفیف، قسط، هدیه، جایزه، رایگان …) together with a link or emojis. Texts from contacts, login codes and bank texts are still kept, and a text from a personal mobile number also needs a link or several emojis. It can be switched off in Settings.
+
 ## 1.2
 
 - Finds texts that a bulk line delivers long after sending them (the phone dates them by the sending time, so they were not found among the latest texts).
