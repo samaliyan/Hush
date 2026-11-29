@@ -8,6 +8,17 @@ log() { echo "[exp $(date +%T)] $*" | tee -a "$OUT/report.txt"; }
 GM=$(adb shell cmd role get-role-holders android.app.role.SMS | tr -d '\r'); log "sms app: $GM"
 adb shell pm grant "$GM" android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell monkey -p "$GM" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 6
+# get past the app's first-start screens
+for i in 1 2 3 4 5 6; do
+  adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb exec-out cat /sdcard/u.xml > "$OUT/first_$i.xml"
+  P=""
+  for t in "Use Messages without an account" "No thanks" "Not now" "Skip" "Got it" "Allow" "OK" "Continue"; do
+    P=$(python3 ../ui/find_node.py "$OUT/first_$i.xml" "$t"); [ -n "$P" ] && { log "first start: tapped '$t'"; break; }
+  done
+  [ -z "$P" ] && break
+  adb shell input tap $P; sleep 3
+done
+adb exec-out screencap -p > "$OUT/after_first_start.png"
 inbox() { adb shell content query --uri content://sms/inbox --projection _id:thread_id:address:body 2>/dev/null; }
 gm_shows() {   # $1 = text; opens the conversation list and looks for it
   adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$GM" | tail -1 | tr -d '\r')" >/dev/null 2>&1
