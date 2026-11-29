@@ -155,6 +155,8 @@ public final class MainActivity extends Screen {
         set.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4));
         set.addView(ui.switchRow("Remove advertising texts", null, prefs.enabled(), (s, on) -> {
             prefs.setEnabled(on);
+            // advertising that arrived while it was off is removed now
+            if (on) new Thread(() -> Cleaner.autoPass(getApplicationContext(), "switching removing on"), "hush-on").start();
             rebuild();
         }));
         set.addView(ui.divider());

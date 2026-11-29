@@ -76,6 +76,7 @@ public final class RemovedActivity extends Screen {
     }
 
     private void askRestore(final Vault.Item i) {
+        if (busy.contains(i.id)) return;
         if (!new SmsStore(this).canWrite()) {
             new AlertDialog.Builder(this, ui.dialogTheme())
                     .setTitle("Permission to remove is missing")
@@ -103,21 +104,35 @@ public final class RemovedActivity extends Screen {
     }
 
     private void restore(final Vault.Item i, final boolean allowSender) {
-        busy.add(i.id);
+        if (!busy.add(i.id)) return;            // a second tap, or a second dialog
         rebuild();
         new Thread(() -> {
             Prefs prefs = new Prefs(this);
-            // remembered first, so the store watcher never removes it again
-            prefs.addRestored(i.sender, i.body);
-            if (allowSender) prefs.addAllowNumber(i.sender);
-            boolean ok = new SmsStore(this).restore(i.sender, i.body, i.date);
-            if (ok) {
-                Vault.get(this).delete(i.id);
-                prefs.addRemoved(-1);       // the counters count texts that stayed removed
+            Vault vault = Vault.get(this);
+            boolean ok;
+            // Taking the copy out first makes a restore happen only once, even from a second screen.
+            if (!vault.delete(i.id)) {
+                ok = true;              // already restored
+            } else {
+                // remembered first, so the store watcher never removes it again
+                prefs.addRestored(i.sender, i.body);
+                ok = new SmsStore(this).restore(i.sender, i.body, i.date);
+                if (ok) {
+                    if (allowSender) prefs.addAllowNumber(i.sender);
+                    prefs.addRemoved(-1);       // the counters count texts that stayed removed
+                } else {
+                    prefs.removeRestored(i.sender, i.body);
+                    try {
+                        vault.add(i.sender, i.body, i.date, i.reason, i.removedAt);
+                    } catch (RuntimeException e) {
+                        android.util.Log.w("Hush", "copy not put back: " + e);
+                    }
+                }
             }
+            final boolean done = ok;
             onUi(() -> {
                 busy.remove(i.id);
-                Toast.makeText(this, ok ? "Restored" : "Android did not allow putting it back.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, done ? "Restored" : "Android did not allow putting it back.", Toast.LENGTH_LONG).show();
                 rebuild();
             });
         }, "hush-restore").start();

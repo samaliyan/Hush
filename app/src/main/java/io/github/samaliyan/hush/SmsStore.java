@@ -120,23 +120,37 @@ final class SmsStore {
         return out;
     }
 
-    /** @return true when the message is gone from the store. */
-    boolean delete(long id) {
+    /**
+     * Removes the message, but only if the store still has this very message under its number: the store may
+     * give the number of a removed text to a new one, and a list (as in "Clean up") can be minutes old.
+     *
+     * @return true when the message was removed.
+     */
+    boolean delete(Msg m) {
         try {
-            return ctx.getContentResolver().delete(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(id)), null, null) > 0;
+            return ctx.getContentResolver().delete(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)),
+                    same(m), sameArgs(m)) > 0;
         } catch (Exception e) {
             return false;
         }
     }
 
-    /** The message is still in the store (as far as Hush can see). */
-    boolean exists(long id) {
-        try (Cursor c = ctx.getContentResolver().query(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(id)),
-                new String[]{Telephony.Sms._ID}, null, null, null)) {
+    /** The message (same number, date and text) is still in the store, as far as Hush can see. */
+    boolean exists(Msg m) {
+        try (Cursor c = ctx.getContentResolver().query(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)),
+                new String[]{Telephony.Sms._ID}, same(m), sameArgs(m), null)) {
             return c != null && c.moveToFirst();
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private static String same(Msg m) {
+        return Telephony.Sms.DATE + " = ? AND " + (m.body == null ? Telephony.Sms.BODY + " IS NULL" : Telephony.Sms.BODY + " = ?");
+    }
+
+    private static String[] sameArgs(Msg m) {
+        return m.body == null ? new String[]{Long.toString(m.date)} : new String[]{Long.toString(m.date), m.body};
     }
 
     /** Puts a removed message back into the inbox (as read). */

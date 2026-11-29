@@ -23,10 +23,12 @@ public final class NotifListener extends NotificationListenerService {
             "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.messaging"));
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private static volatile NotifListener live;
+    /** A cleaning pass for a notification is waiting to run: more notifications meanwhile need no extra pass. */
+    private static final java.util.concurrent.atomic.AtomicBoolean PASS_QUEUED = new java.util.concurrent.atomic.AtomicBoolean();
 
     @Override public void onListenerConnected() {
         live = this;
-        WORK.execute(this::cancelRemoved);
+        WORK.execute(this::cancelRemovedSafe);
     }
 
     @Override public void onListenerDisconnected() {
@@ -34,30 +36,44 @@ public final class NotifListener extends NotificationListenerService {
     }
 
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
-        if (!isMessaging(sbn.getPackageName())) return;
-        boolean removed = belongsToRemoved(sbn);
-        if (removed) {
-            cancel(sbn);
+        try {
+            if (!isMessaging(sbn.getPackageName())) return;
+            if (belongsToRemoved(sbn)) {
+                cancel(sbn);
+                return;
+            }
+        } catch (RuntimeException e) {
+            android.util.Log.w("Hush", "notification: " + e);
             return;
         }
+        if (!PASS_QUEUED.compareAndSet(false, true)) return;
         WORK.execute(() -> {
+            PASS_QUEUED.set(false);
             try {
                 Cleaner.autoPass(this, "the messaging app's notification");
-            } catch (Exception ignored) {
+            } catch (RuntimeException ignored) {
                 // permission taken away meanwhile
             }
-            cancelRemoved();
+            cancelRemovedSafe();
         });
     }
 
     /** Called after a cleaning pass removed messages. */
     static void cancelMatching() {
         final NotifListener l = live;
-        if (l != null) WORK.execute(l::cancelRemoved);
+        if (l != null) WORK.execute(l::cancelRemovedSafe);
     }
 
     static boolean connected() {
         return live != null;
+    }
+
+    private void cancelRemovedSafe() {
+        try {
+            cancelRemoved();
+        } catch (RuntimeException e) {
+            android.util.Log.w("Hush", "cancel removed: " + e);
+        }
     }
 
     private void cancelRemoved() {

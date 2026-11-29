@@ -19,6 +19,7 @@ public final class RulesTest {
         adLinesOff();
         hiddenMarks();
         smart();
+        audit();
         System.out.println("RulesTest: " + passes + " passed, " + fails + " failed");
         if (fails > 0) System.exit(1);
     }
@@ -93,7 +94,7 @@ public final class RulesTest {
         keep("Snapp", "سفر شما لغو شد", Rules.Reason.NONE);
         keep("+982188776655", "نوبت شما فردا ساعت ۱۰", Rules.Reason.NONE);
         keep("+989121234567", "لغو ۲۰۲۴۱۲ سفارش", Rules.Reason.NONE);          // 6 digits: an order number, not a code
-        keep("Snapp", "سفر شما لغو شد. کد پیگیری 1234", Rules.Reason.NONE);
+        keep("Snapp", "سفر شما لغو شد. کد پیگیری 1234", Rules.Reason.CODE_OR_BANK);
         keep("+982188776655", "نوبت شما لغو شد، ساعت 10 تماس بگیرید", Rules.Reason.NONE);
         keep("30001234", "برداشت 250000 ریال از حساب", Rules.Reason.CODE_OR_BANK);
         // a contact is never removed, even with an ad text
@@ -161,12 +162,92 @@ public final class RulesTest {
         keep("HAMRAH AVAL", "بسته اینترنت شما به پایان رسید.", Rules.Reason.NONE);
         keep("+989121234567", "سلام، این فروشگاه الان ۵۰٪ تخفیف داره، ارسالش هم رایگانه", Rules.Reason.NONE);  // a friend
         keep("+989121234567", "تولدت مبارک! 🎉🎂❤️ عکسا رو گذاشتم www.photos.com", Rules.Reason.NONE);
-        keep("Snapp", "سفر شما با ۲۰٪ تخفیف ثبت شد. کد پیگیری 1234", Rules.Reason.NONE);
+        keep("Snapp", "سفر شما با ۲۰٪ تخفیف ثبت شد. کد پیگیری 1234", Rules.Reason.CODE_OR_BANK);
         keep("HAMRAH AVAL", "کد تایید شما 48213 است. هدیه ویژه رایگان!", Rules.Reason.CODE_OR_BANK);
         keep("BankMellat", "واریز: 2,000,000 ریال جایزه قرعه کشی ویژه", Rules.Reason.CODE_OR_BANK);
         // switched off
         Rules off = new Rules(NONE, NONE, NONE, NONE, true, false);
         check(off, "Irancell", "جشنواره یلدا! بسته اینترنت هدیه با ۵۰٪ تخفیف، همین حالا فعال‌سازی کنید", false, Rules.Reason.NONE);
+    }
+
+    /** Cases from the independent review of 1.3: real texts that were removed, and ads that got through. */
+    static void audit() {
+        // "لغو" / "انصراف" in ordinary texts, followed by a number that is not a code
+        keepAny("Snapp", "سفر شما لغو شد. هزینه لغو: 15,000 تومان");
+        keepAny("Tapsi", "هزینه لغو ۱۰٬۰۰۰ تومان از کیف پول کسر شد");
+        keepAny("+982188776655", "در صورت انصراف ۱۰ درصد مبلغ کسر می‌شود");
+        keepAny("Alibaba", "بلیط شما صادر شد. در صورت انصراف، 30% جریمه کسر می‌شود");
+        keepAny("+989121234567", "جلسه لغو، به 15 آذر موکول شد");
+        keepAny("+989121234567", "کلاس امروز لغو. 10 صبح فردا جبرانی");
+        keepAny("+989121234567", "کنسرت لغو!! 3 تا بلیط دارم");
+        keepAny("BankMellat", "برگشت تراکنش (لغو) 1,500,000 ریال");
+        keepAny("Digikala", "سفارش 12345 لغو - 2 کالا");
+        // receipts and notices that mention a discount, a loan, a gift or a link
+        keepAny("Digikala", "سفارش شما با ۱۵٪ تخفیف ثبت شد. پیگیری: digikala.com/profile/orders");
+        keepAny("Snapp", "سفر شما با ۲۰٪ تخفیف ثبت شد. رسید: snapp.ir/r/abc");
+        keepAny("Tapsi", "رسید سفر: 85,000 تومان (۱۰٪ تخفیف اعمال شد) tapsi.ir/r/1");
+        keepAny("HAMRAH AVAL", "قبض شما 125,000 ریال. پرداخت با ۵٪ تخفیف از طریق همراه من: mci.ir");
+        keepAny("BankMelli", "قسط وام شما به مبلغ 3,500,000 ریال فردا سررسید می‌شود. پرداخت: bmi.ir");
+        keepAny("BankSepah", "قسط وام شما معوق شده است. جهت پرداخت به banksepah.ir مراجعه کنید");
+        keepAny("BankSaman", "وام قرض‌الحسنه شما واریز گردید. اولین قسط: 1403/10/01. sb24.ir");
+        keepAny("Tamin", "وام ضروری شما تصویب شد. مهلت محدود ثبت: tamin.ir");
+        keepAny("Irancell", "حساب شما به مبلغ 50,000 ریال شارژ شد و 1 گیگ اینترنت هدیه دریافت کردید. irancell.ir");
+        keepAny("Irancell", "بسته اینترنت ۱۰ گیگ شما فعال شد. ۲۰٪ مصرف شده. my.irancell.ir");
+        keepAny("HAMRAH AVAL", "شارژ شما با موفقیت انجام شد. امتیاز همراه من شما: 120. mci.ir");
+        keepAny("BankMellat", "امتیاز باشگاه مشتریان شما 1200 است. جوایز را ببینید: mellatbank.com");
+        keepAny("BankMellat", "به دلیل محدودیت سقف، تراکنش ناموفق بود. شارژ کیف پول: bpm.ir");
+        keepAny("Snapp", "لطفا به راننده امتیاز دهید و کد تخفیف بعدی را بگیرید: snapp.ir/rate");
+        keepAny("Divar", "آگهی شما منتشر شد. برای ارتقا با ۵۰٪ تخفیف: divar.ir/my");
+        keepAny("+982188776655", "میز شما برای اقوام در سالن ویژه رزرو شد. parsian-talar.ir");
+        keepAny("+982188776655", "یلدا خانم، نوبت دندانپزشکی شما فردا ساعت 10. clinic.ir");
+        // friends (numbers that are not saved as contacts)
+        keepAny("+989121234567", "این مانتو رو ببین ۳۰٪ تخفیف داره digikala.com/p/123");
+        keepAny("+989121234567", "تولدت مبارک 🎉🎂❤️ هدیه‌ت رو گرفتم، با تخفیف ویژه خریدم");
+        keepAny("+989121234567", "این لینک فرم ثبت‌نام کنکوره، رایگانه 🙏🙏🙏 فرصت محدوده sanjesh.org");
+        // login codes, bank and official texts from bulk lines
+        keep("30001234", "کد: 48213", Rules.Reason.CODE_OR_BANK);
+        keep("30001234", "code: 48213", Rules.Reason.CODE_OR_BANK);
+        keep("30001234", "Code 48213", Rules.Reason.CODE_OR_BANK);
+        keep("30001234", "کد اعتبار‌سنجی: 48213", Rules.Reason.CODE_OR_BANK);
+        keep("30001234", "کد پیگیری سفارش: 123456", Rules.Reason.CODE_OR_BANK);
+        keep("30001234", "سامانه سجام: کد 48213", Rules.Reason.CODE_OR_BANK);
+        keep("30001234", "سامانه ثنا: ابلاغیه جدید برای شما صادر شد", Rules.Reason.CODE_OR_BANK);
+        keep("5000123", "مانده حساب: 5,000,000 ریال", Rules.Reason.CODE_OR_BANK);
+        keep("5000123", "موجودی حساب:۵٬۰۰۰٬۰۰۰ریال", Rules.Reason.CODE_OR_BANK);
+        keep("5000123", "مبلغ واریزی: 1,000,000\nمانده حساب: 5,000,000", Rules.Reason.CODE_OR_BANK);
+        keep("5000123", "واریزی:+2,000,000", Rules.Reason.CODE_OR_BANK);
+        keep("5000123", "خرید از کارت 6037****1234 مبلغ: 250,000 ریال", Rules.Reason.CODE_OR_BANK);
+        keep("5000123", "مانده:0", Rules.Reason.CODE_OR_BANK);
+        keep("30001234", "حساب 1234 مبلغ 1,000,000- ریال 1403/09/10", Rules.Reason.CODE_OR_BANK);
+        // unsubscribe codes written differently
+        remove("+989351112222", "تخفیف ویژه\nارسال 11 جهت لغو", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("+989351112222", "تخفیف ویژه\n11 لغو", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("+989351112222", "تخفیف ویژه عدد 11 را جهت لغو ارسال کنید", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("+989351112222", "تخفیف ویژه لغو با ارسال 11", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("+989351112222", "جهت لغو اشتراک 11 را بفرستید", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("+989351112222", "حراج\nلغو11\nwww.shop.ir", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("+989351112222", "حراج لَغو11", Rules.Reason.UNSUBSCRIBE_CODE);            // vowel mark
+        remove("+989351112222", "حراج ل\uFE0Fغو11", Rules.Reason.UNSUBSCRIBE_CODE);       // variation selector
+        // a long run of marks after "لغو" must not overflow the stack
+        StringBuilder dashes = new StringBuilder("لغو");
+        for (int i = 0; i < 20000; i++) dashes.append('-');
+        keepAny("+989121234567", dashes + "11 ok");
+        // sender numbers with hidden direction marks
+        eq(Rules.normalizeNumber("\u202A+9830001234\u202C"), "30001234");
+        remove("\u202A+9830001234\u202C", "Big sale today only", Rules.Reason.AD_LINE);
+        // user lists: words at the start of a word only; names without spaces
+        Rules w = new Rules(NONE, list("Bank Mellat Ads"), NONE, list("وام", "11"), true);
+        check(w, "+989121234567", "با اقوام میایم", false, Rules.Reason.NONE);
+        check(w, "BankMellat", "دوام حساب", false, Rules.Reason.NONE);
+        check(w, "30001234", "کد تایید شما: 481123", false, Rules.Reason.CODE_OR_BANK);
+        check(w, "+989121234567", "وام فوری", true, Rules.Reason.BLOCKED_WORD);
+        check(w, "+989121234567", "وامی بدون ضامن", true, Rules.Reason.BLOCKED_WORD);
+        check(w, "BANKMELLAT-ADS", "hello", true, Rules.Reason.BLOCKED_SENDER);
+    }
+
+    private static void keepAny(String from, String body) {
+        Rules.Verdict v = DEFAULT.check(from, body, false);
+        is(!v.remove, from + " | " + body.replace('\n', ' ') + " → " + v + " (expected KEEP)");
     }
 
     // ------------------------------------------------------------------

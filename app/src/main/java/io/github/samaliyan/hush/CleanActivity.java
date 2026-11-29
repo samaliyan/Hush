@@ -18,6 +18,7 @@ public final class CleanActivity extends Screen {
     private List<Cleaner.Found> found;          // null while searching
     private final Set<Long> unchecked = new HashSet<>();
     private boolean working;
+    private boolean searchedWithAccess;
     private String result;
     private TextView goButton;
 
@@ -27,11 +28,14 @@ public final class CleanActivity extends Screen {
 
     @Override protected void onResume() {
         super.onResume();
-        if (found == null && !working) search();
-        else if (!working) rebuild();       // the permission may have been given meanwhile
+        boolean read = new SmsStore(this).canRead();
+        // search again when SMS access was given meanwhile (the last search could not read anything)
+        if (!working && (found == null || (read && !searchedWithAccess))) search();
+        else if (!working) rebuild();
     }
 
     private void search() {
+        searchedWithAccess = new SmsStore(this).canRead();
         working = true;
         rebuild();
         new Thread(() -> {
@@ -155,7 +159,9 @@ public final class CleanActivity extends Screen {
         TextView body = ui.messageText(f.msg.body, 14, ui.text, 4);
         body.setPadding(ui.dp(4), ui.dp(8), 0, 0);
         c.addView(body);
-        c.setOnClickListener(v -> box.toggle());
+        c.setOnClickListener(v -> {
+            if (!working) box.toggle();
+        });
         return c;
     }
 
@@ -175,15 +181,25 @@ public final class CleanActivity extends Screen {
         working = true;
         rebuild();
         new Thread(() -> {
-            Cleaner.Result r = Cleaner.remove(this, list);
-            List<Cleaner.Found> again = Cleaner.find(this, 0, LIMIT);
+            String msg;
+            List<Cleaner.Found> again;
+            try {
+                Cleaner.Result r = Cleaner.remove(this, list);
+                msg = r.denied == 0
+                        ? "Removed " + r.removed + (r.removed == 1 ? " text." : " texts.")
+                        : "Removed " + r.removed + ". Android did not allow removing " + r.denied + ".";
+                again = Cleaner.find(this, 0, LIMIT);
+            } catch (RuntimeException e) {
+                msg = "Something went wrong while removing. Please try again.";
+                again = found;
+            }
+            final String m = msg;
+            final List<Cleaner.Found> f = again;
             onUi(() -> {
                 working = false;
                 unchecked.clear();
-                found = again;
-                result = r.denied == 0
-                        ? "Removed " + r.removed + (r.removed == 1 ? " text." : " texts.")
-                        : "Removed " + r.removed + ". Android did not allow removing " + r.denied + ".";
+                found = f;
+                result = m;
                 rebuild();
             });
         }, "hush-clean").start();

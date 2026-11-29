@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4
+
+After a full independent review of the app:
+
+- Real texts are no longer removed because of the word «لغو» or «انصراف» followed by a number that is not a code ("هزینه لغو: 15,000 تومان", "جلسه لغو، به 15 آذر", "در صورت انصراف ۱۰ درصد", a bank's reversal). The code must now stand at the end of a line or before "را ارسال کنید". Codes written as "ارسال 11 جهت لغو" or "11 لغو" are found too.
+- Smart detection no longer removes receipts and notices that mention a discount, a gift or a loan together with a link (orders, rides, bills, top-ups, loan instalments): texts with "ثبت شد", "رسید", "پیگیری", "قبض", "سررسید" … are never treated as advertising by their wording. Texts from unsaved personal numbers need a click-tracking link, or several offer words and emojis. Words are matched as words ("وام" is not found in "اقوام").
+- More login codes ("کد: 48213", "Code 48213", "کد پیگیری"), bank texts ("مانده حساب: …", "واریزی:+…", "مبلغ: … ریال") and court notices (ثنا, ابلاغیه) are recognised and kept, also from advertising lines.
+- Your Block and Allow words match at the start of a word only, and sender names match without regard to spaces ("Bank Mellat" = "BankMellat").
+- A text is copied into "Removed texts" before it is removed; if the copy cannot be written, the text is not removed.
+- A text is removed only if it is still the same text: a list in "Clean up" can be minutes old, and the phone may give the number of a removed text to a new one.
+- A long "Clean up" no longer holds up incoming texts, and is shown on the Activity screen.
+- Restore: a double tap no longer puts a text back twice; if Android refuses, nothing else is changed.
+- Persian texts are aligned to the right.
+- Updates: the downloaded file must be signed by the same key as the installed app, or it is not installed. Hush never asks you to uninstall it.
+- Smaller fixes: background checks no longer cancel each other; a crash in the notification listener cannot stop the app; "Clean up" searches again after SMS access is given.
+
 ## 1.3
 
 - Unsubscribe codes hidden with invisible characters are now found. Some bulk senders put direction marks, no-break spaces or special letter forms into "لغو۱۱"; the phone shows the same text, but Hush did not recognise it.

@@ -9,6 +9,8 @@ import java.util.List;
 /** Settings and small counters, in one SharedPreferences file. */
 final class Prefs {
     private static final String FILE = "hush";
+    /** Read-change-write of a value is done under this one lock (every caller makes its own Prefs). */
+    private static final Object LOCK = new Object();
     private final SharedPreferences p;
 
     Prefs(Context c) {
@@ -46,11 +48,13 @@ final class Prefs {
     void setBlockWords(List<String> v) { setLines("block_words", v); }
 
     void addAllowNumber(String n) {
-        List<String> l = allowNumbers();
-        String norm = Rules.normalizeNumber(n);
-        for (String s : l) if (Rules.normalizeNumber(s).equals(norm)) return;
-        l.add(n.trim());
-        setAllowNumbers(l);
+        synchronized (LOCK) {
+            List<String> l = allowNumbers();
+            String norm = Rules.normalizeNumber(n);
+            for (String s : l) if (Rules.normalizeNumber(s).equals(norm)) return;
+            l.add(n.trim());
+            setAllowNumbers(l);
+        }
     }
 
     Rules rules() {
@@ -89,17 +93,30 @@ final class Prefs {
         return new java.util.HashSet<>(p.getStringSet("restored", java.util.Collections.emptySet()));
     }
 
-    synchronized void addRestored(String sender, String body) {
-        java.util.Set<String> s = restored();
-        s.add(key(sender, body));
-        p.edit().putStringSet("restored", s).apply();
+    void addRestored(String sender, String body) {
+        synchronized (LOCK) {
+            java.util.Set<String> s = restored();
+            s.add(key(sender, body));
+            p.edit().putStringSet("restored", s).apply();
+        }
+    }
+
+    void removeRestored(String sender, String body) {
+        synchronized (LOCK) {
+            java.util.Set<String> s = restored();
+            if (s.remove(key(sender, body))) p.edit().putStringSet("restored", s).apply();
+        }
     }
 
     // ------------------------------------------------------------------ state
 
     /** Total number of messages removed since the app was installed. */
     long removedTotal() { return p.getLong("removed_total", 0); }
-    synchronized void addRemoved(int n) { p.edit().putLong("removed_total", Math.max(0, removedTotal() + n)).apply(); }
+    void addRemoved(int n) {
+        synchronized (LOCK) {
+            p.edit().putLong("removed_total", Math.max(0, removedTotal() + n)).apply();
+        }
+    }
 
     /** Time of the last message that should have been removed but Android did not allow it (0 = never). */
     long lastDenied() { return p.getLong("last_denied", 0); }

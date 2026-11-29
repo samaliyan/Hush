@@ -22,18 +22,28 @@ public final class SweepJob extends JobService {
     private static final int PERIODIC_ID = 7010;
 
     static void schedule(Context c) {
+        schedule(c, false);
+    }
+
+    /**
+     * @param again the watcher job itself has just run and must be set up again. Otherwise it is only set up when
+     *              it is not waiting already: setting it up again would drop a store change it has seen but not run yet.
+     */
+    static void schedule(Context c, boolean again) {
         try {
             JobScheduler js = c.getSystemService(JobScheduler.class);
             if (js == null) return;
-            JobInfo job = new JobInfo.Builder(ID, new ComponentName(c, SweepJob.class))
-                    .addTriggerContentUri(new JobInfo.TriggerContentUri(Telephony.Sms.CONTENT_URI,
-                            JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
-                    .addTriggerContentUri(new JobInfo.TriggerContentUri(Telephony.MmsSms.CONTENT_URI,
-                            JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
-                    .setTriggerContentUpdateDelay(300)
-                    .setTriggerContentMaxDelay(2000)
-                    .build();
-            js.schedule(job);
+            if (again || js.getPendingJob(ID) == null) {
+                JobInfo job = new JobInfo.Builder(ID, new ComponentName(c, SweepJob.class))
+                        .addTriggerContentUri(new JobInfo.TriggerContentUri(Telephony.Sms.CONTENT_URI,
+                                JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
+                        .addTriggerContentUri(new JobInfo.TriggerContentUri(Telephony.MmsSms.CONTENT_URI,
+                                JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
+                        .setTriggerContentUpdateDelay(300)
+                        .setTriggerContentMaxDelay(2000)
+                        .build();
+                js.schedule(job);
+            }
             if (js.getPendingJob(PERIODIC_ID) == null) {
                 js.schedule(new JobInfo.Builder(PERIODIC_ID, new ComponentName(c, SweepJob.class))
                         .setPeriodic(15 * 60_000L)
@@ -72,18 +82,19 @@ public final class SweepJob extends JobService {
         new Thread(() -> {
             try {
                 Cleaner.autoPass(this, trigger(params.getJobId()));
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 // permission taken away meanwhile
+            } finally {
+                jobFinished(params, false);
+                if (params.getJobId() == ID) schedule(getApplicationContext(), true);
             }
-            jobFinished(params, false);
-            if (params.getJobId() == ID) schedule(getApplicationContext());
         }, "hush-sweep").start();
         return true;
     }
 
     @Override public boolean onStopJob(JobParameters params) {
         if (params.getJobId() == ID) {
-            schedule(getApplicationContext());
+            schedule(getApplicationContext(), true);
             return false;
         }
         return true;        // a later check or the periodic pass: run it again

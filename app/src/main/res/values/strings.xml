@@ -13,5 +13,6 @@
     <string name="downloading_pct">Downloading… %1$d%%</string>
     <string name="download_failed">Download failed. Please try again.</string>
     <string name="install_failed">The update could not be installed. Please try again.</string>
-    <string name="install_conflict">This update is signed differently from the installed app. Uninstall Hush, then install the new version from GitHub.</string>
+    <string name="install_conflict">This update was not signed by the Hush developer, so it was not installed. Your Hush stays as it is; please report this on the project page.</string>
+    <string name="install_incompatible">This update does not work on this phone\'s Android version. Your Hush stays as it is.</string>
 </resources>

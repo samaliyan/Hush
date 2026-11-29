@@ -81,7 +81,9 @@ final class Ui {
     TextView messageText(CharSequence s, float sp, int color, int maxLines) {
         TextView t = text(s, sp, color, REGULAR);
         t.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
-        t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        // TEXT_START follows the text's own direction (Persian on the right); VIEW_START would follow the
+        // left-to-right screen and put Persian on the left
+        t.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);
         if (maxLines > 0) {
             t.setMaxLines(maxLines);
             t.setEllipsize(TextUtils.TruncateAt.END);

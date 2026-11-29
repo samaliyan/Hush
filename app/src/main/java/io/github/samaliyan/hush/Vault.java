@@ -97,14 +97,23 @@ final class Vault extends SQLiteOpenHelper {
         getWritableDatabase().delete("activity", null, null);
     }
 
-    void add(String sender, String body, long date, String reason) {
+    /**
+     * @return the copy's id
+     * @throws RuntimeException when the copy could not be written (storage full, database broken): the caller
+     *                          must then not remove the text
+     */
+    long add(String sender, String body, long date, String reason) {
+        return add(sender, body, date, reason, System.currentTimeMillis());
+    }
+
+    long add(String sender, String body, long date, String reason, long removedAt) {
         ContentValues v = new ContentValues();
         v.put("sender", sender == null ? "" : sender);
         v.put("body", body == null ? "" : body);
         v.put("date", date);
         v.put("reason", reason);
-        v.put("removed_at", System.currentTimeMillis());
-        getWritableDatabase().insert("removed", null, v);
+        v.put("removed_at", removedAt);
+        return getWritableDatabase().insertOrThrow("removed", null, v);
     }
 
     /** Newest first; entries older than the keep time are dropped first. */
@@ -132,8 +141,13 @@ final class Vault extends SQLiteOpenHelper {
         }
     }
 
-    void delete(long id) {
-        getWritableDatabase().delete("removed", "_id = ?", new String[]{Long.toString(id)});
+    /** @return true when the copy was there (and is now deleted) */
+    boolean delete(long id) {
+        try {
+            return getWritableDatabase().delete("removed", "_id = ?", new String[]{Long.toString(id)}) > 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     void clear() {

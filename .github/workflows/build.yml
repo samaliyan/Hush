@@ -125,8 +125,12 @@ jobs:
       # On failure the log goes to the branch ci-log, so it can be read without the GitHub web page.
       - name: Publish build log on failure
         if: failure()
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           [ -f "$RUNNER_TEMP/build.log" ] || echo "no log" > "$RUNNER_TEMP/build.log"
+          # GitHub hides secrets only on its own pages, not in files: take the password out before publishing
+          if [ -n "$SIGNING_PASSWORD" ]; then perl -pi -e 's/\Q$ENV{SIGNING_PASSWORD}\E/***/g' "$RUNNER_TEMP/build.log"; fi
           cd "$RUNNER_TEMP" && mkdir logrepo && cd logrepo && git init -q
           cp "$RUNNER_TEMP/build.log" build.log
           git config user.name ci && git config user.email ci@users.noreply.github.com

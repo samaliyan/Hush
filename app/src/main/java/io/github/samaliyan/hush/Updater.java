@@ -236,6 +236,19 @@ final class Updater {
                 if (pi == null || !act.getPackageName().equals(pi.packageName)) throw new IOException("wrong package");
                 int code = Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : versionCodeOld(pi);
                 if (code <= versionCode()) throw new IOException("not newer");
+                // Same signer as the installed app, or it is not offered at all (Android would refuse it anyway,
+                // and a file signed by someone else must never lead the user to uninstall Hush).
+                if (!sameSigner(tmp)) {
+                    final boolean byUser0 = cancelled;
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                    ui(() -> {
+                        dismiss(dlg);
+                        if (!byUser0) Toast.makeText(act, R.string.install_conflict, Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                if (cancelled) throw new IOException("cancelled");
                 if (apk.exists() && !apk.delete()) throw new IOException("cache");
                 if (!tmp.renameTo(apk)) throw new IOException("rename");
                 ui(() -> {
@@ -256,6 +269,33 @@ final class Updater {
         }, "update-download").start();
     }
 
+    /** The downloaded APK is signed with exactly the certificates of the installed app. */
+    @SuppressWarnings("deprecation")
+    @SuppressLint("PackageManagerGetSignatures")
+    private boolean sameSigner(File apk) {
+        try {
+            android.content.pm.PackageManager pm = act.getPackageManager();
+            android.content.pm.Signature[] mine, theirs;
+            if (Build.VERSION.SDK_INT >= 28) {
+                PackageInfo a = pm.getPackageArchiveInfo(apk.getAbsolutePath(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                PackageInfo b = pm.getPackageInfo(act.getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                if (a == null || a.signingInfo == null || b.signingInfo == null) return false;
+                theirs = a.signingInfo.getApkContentsSigners();
+                mine = b.signingInfo.getApkContentsSigners();
+            } else {
+                PackageInfo a = pm.getPackageArchiveInfo(apk.getAbsolutePath(), android.content.pm.PackageManager.GET_SIGNATURES);
+                PackageInfo b = pm.getPackageInfo(act.getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES);
+                if (a == null) return false;
+                theirs = a.signatures;
+                mine = b.signatures;
+            }
+            if (mine == null || theirs == null || mine.length == 0) return false;
+            return new java.util.HashSet<>(java.util.Arrays.asList(mine)).equals(new java.util.HashSet<>(java.util.Arrays.asList(theirs)));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     // ------------------------------------------------------------------ install
 
     @SuppressLint("InlinedApi")
@@ -274,7 +314,7 @@ final class Updater {
                         int n;
                         while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
                         s.fsync(o);
-                    } catch (IOException e) {
+                    } catch (IOException | RuntimeException e) {
                         s.abandon();
                         throw e;
                     }
@@ -316,8 +356,10 @@ final class Updater {
                     }
                     return;
                 }
-                if (st == PackageInstaller.STATUS_FAILURE_CONFLICT || st == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
+                if (st == PackageInstaller.STATUS_FAILURE_CONFLICT) {
                     Toast.makeText(app, R.string.install_conflict, Toast.LENGTH_LONG).show();
+                } else if (st == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
+                    Toast.makeText(app, R.string.install_incompatible, Toast.LENGTH_LONG).show();
                 } else if (st != PackageInstaller.STATUS_SUCCESS && st != PackageInstaller.STATUS_FAILURE_ABORTED) {
                     Toast.makeText(app, R.string.install_failed, Toast.LENGTH_LONG).show();
                 }
@@ -366,7 +408,13 @@ final class Updater {
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", "Hush-updater");
             c.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream, */*");
-            int st = c.getResponseCode();
+            int st;
+            try {
+                st = c.getResponseCode();
+            } catch (IOException | RuntimeException e) {
+                c.disconnect();
+                throw e;
+            }
             if (st >= 300 && st < 400) {
                 String loc = c.getHeaderField("Location");
                 c.disconnect();

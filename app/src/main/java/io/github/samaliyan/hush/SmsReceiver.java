@@ -34,7 +34,7 @@ public final class SmsReceiver extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 handle(c, sender, body);
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 // never crash on a message
             } finally {
                 SweepJob.schedule(c);
@@ -61,7 +61,8 @@ public final class SmsReceiver extends BroadcastReceiver {
         String want = Rules.normalizeText(body);
         long start = System.currentTimeMillis(), end = start + WAIT_MS;
         while (System.currentTimeMillis() < end) {
-            Cleaner.Result r = Cleaner.autoPass(c, "arrival of the text");
+            // never wait past the end (Android gives a receiver only a few seconds; a long "Clean up" may be running)
+            Cleaner.Result r = Cleaner.autoPass(c, "arrival of the text", Math.max(0, end - System.currentTimeMillis()));
             if (contains(r.bodies, want) || contains(r.deniedBodies, want)) return;
             if (Cleaner.removedSince(body, start - 1000)) return;       // another pass was quicker
             Thread.sleep(400);

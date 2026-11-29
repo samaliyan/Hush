@@ -64,26 +64,46 @@ final class Rules {
     /** Number starts of the bulk advertising lines in Iran. */
     static final List<String> AD_LINE_PREFIXES = Collections.unmodifiableList(java.util.Arrays.asList("1000", "2000", "3000", "5000"));
 
-    /** "لغو" followed (after at most a few spaces or marks) by a number: the unsubscribe code. */
+    /** Words that may stand between "لغو" and the code ("لغو ارسال پیامک: ۱۱", "لغو با ارسال 11"). */
+    private static final String FILL = "عضویت|اشتراک|ارسال|پیامک|پیام|تبلیغاتی|تبلیغات|عدد|کلمه|کد|را|به|با|جهت";
+    private static final String SEP = "[ \\t:=\\-_./()\\[\\]«»\"'*،,؛;#]|\\p{So}";
+
+    /**
+     * The unsubscribe code: "لغو" (or "انصراف"), at most a few marks or filler words, a number of 1–3 digits, and
+     * then the end of the line, a mark, or "را ارسال …". The end matters: "هزینه لغو: 15,000 تومان", "جلسه لغو،
+     * به 15 آذر" and "در صورت انصراف 10 درصد" are not codes. Also the reverse forms "ارسال 11 جهت لغو" and a line
+     * "11 لغو". (The repeat is limited, so a long run of marks cannot overflow the stack.)
+     */
     private static final Pattern UNSUBSCRIBE = Pattern.compile(
-            "(لغو|انصراف)([^\\p{L}\\p{N}]|عضویت|ارسال|پیامک|پیام|تبلیغاتی|تبلیغات|عدد|کلمه|کد|را|به)*[0-9]{1,3}(?![0-9])");
+            "(لغو|انصراف)(" + SEP + "|" + FILL + "){0,12}+[0-9]{1,3}"
+                    + "(?![0-9]|[,٬.][0-9])[ \\t]*($|\\n|[^\\p{L}\\p{N}\\s%٪]|(را |رو )?(ارسال|بفرست|پیامک|به ))"
+                    + "|(ارسال|عدد|کد|بفرستید)[ \\t:]*[0-9]{1,3}(?![0-9])[ \\t]*(را |رو )?(جهت|برای)?[ \\t]*(لغو|انصراف)"
+                    + "|(^|\\n)[ \\t]*[0-9]{1,3}[ \\t]*(لغو|انصراف)[ \\t]*($|\\n)");
 
     /** Login / verification code words, in Persian and English (kept only together with {@link #CODE_DIGITS}). */
     private static final Pattern CODE = Pattern.compile(
-            "(کد|رمز)\\s*(ی|های)?\\s*(تایید|تأیید|تاييد|ورود|یکبار|یک بار|یک‌بار|پویا|فعال\\s*سازی|فعال‌سازی|عبور|امنیتی|موقت|دوم|اعتبارسنجی|احراز)"
+            "(کد|رمز)\\s*(ی|های)?\\s*(تایید|تأیید|تاييد|ورود|یکبار|یک بار|پویا|فعال\\s*سازی|عبور|امنیتی|موقت|دوم|اعتبار\\s*سنجی|احراز|پیگیری)"
                     + "|رمز\\s*پویا|کد\\s*شما|رمز\\s*شما"
+                    + "|(کد|رمز|(?i:\\bcode\\b|\\bpin\\b))\\s*(?i:is)?\\s*[:：]?\\s*[0-9]{4,8}(?![0-9])"
                     + "|(?i:\\b(otp|verification|verify|one[- ]?time|passcode|password|login code|security code|your code|auth(entication)? code)\\b)");
 
-    /** Bank transaction texts. */
     private static final Pattern CODE_DIGITS = Pattern.compile("(?<![0-9])[0-9]{4,8}(?![0-9])");
 
+    private static final String AMOUNT = "([0-9]{1,3}([,٬،.][0-9]{3})+|[0-9]{4,})";
+
     /**
-     * A bank transaction: a bank word directly followed by an amount ("مانده: 5,000,000", "برداشت 250000").
+     * A bank transaction: a bank word followed by an amount, with at most two small words between
+     * ("مانده: 5,000,000", "مانده حساب: 5,000,000", "واریزی:+2,000,000", "مبلغ: 250,000 ریال").
      * Advertising also uses these words ("۳ روز مانده", "تا پایان موجودی") but not with an amount after them.
      */
     private static final Pattern BANK = Pattern.compile(
-            "(مانده|موجودی|برداشت|واریز|انتقال|(?i:mande|balance|bardasht|variz))\\s*[:：=]?\\s*[+-]?"
-                    + "([0-9]{1,3}([,٬،.][0-9]{3})+|[0-9]{4,})");
+            "(مانده|موجودی|برداشت|واریزی?|انتقال|(?i:mande|balance|bardasht|variz))"
+                    + "(\\s+(حساب|شما|از|به|کارت|وجه|مبلغ|ریالی)){0,2}\\s*[:：=]?\\s*[+-]?" + AMOUNT
+                    + "|(مانده|موجودی)\\s*[:：]\\s*[+-]?[0-9]+"
+                    + "|مبلغ\\s*[:：]?\\s*[+-]?" + AMOUNT + "\\s*[+-]?\\s*ریال");
+
+    /** Messages of the courts and similar official services: always kept. */
+    private static final Pattern OFFICIAL = Pattern.compile("ابلاغیه|سامانه ثنا|دادگستری|قوه قضاییه");
 
     private final List<String> allowNumbers, allowNames;
     private final List<String> blockNumbers, blockNames;
@@ -125,15 +145,17 @@ final class Rules {
     Verdict check(String sender, String body, boolean inContacts) {
         String num = normalizeNumber(sender);
         String text = normalizeText(body);
+        String lines = normalizeLines(body);
 
-        String name = num.isEmpty() ? normalizeText(sender) : "";
+        String name = num.isEmpty() ? nameKey(sender) : "";
         if (!num.isEmpty() ? matchesExact(allowNumbers, num) : matchesExact(allowNames, name)) return keep(Reason.ALLOWED_SENDER);
         if (inContacts) return keep(Reason.CONTACT);
         if (containsAny(text, allowWords)) return keep(Reason.ALLOWED_WORD);
         if (!num.isEmpty() ? startsWithAny(num, blockNumbers) : matchesExact(blockNames, name)) return remove(Reason.BLOCKED_SENDER);
         if (containsAny(text, blockWords)) return remove(Reason.BLOCKED_WORD);
-        if (UNSUBSCRIBE.matcher(text).find()) return remove(Reason.UNSUBSCRIBE_CODE);
-        if ((CODE.matcher(text).find() && CODE_DIGITS.matcher(text).find()) || BANK.matcher(text).find()) return keep(Reason.CODE_OR_BANK);
+        if (UNSUBSCRIBE.matcher(lines).find()) return remove(Reason.UNSUBSCRIBE_CODE);
+        if ((CODE.matcher(text).find() && CODE_DIGITS.matcher(text).find()) || BANK.matcher(text).find()
+                || OFFICIAL.matcher(text).find()) return keep(Reason.CODE_OR_BANK);
         if (adLines && isAdLine(num)) return remove(Reason.AD_LINE);
         if (smart && looksLikeAd(num, text)) return remove(Reason.AD_CONTENT);
         return keep(Reason.NONE);
@@ -143,27 +165,35 @@ final class Rules {
     // Not every advertising text has an unsubscribe code: operators (HAMRAH AVAL, Irancell) and many shops leave
     // it out. Such texts are recognised by how they are written: offer words, a link, emojis, "!".
 
+    /** Not inside a word: "وام" is not found in "اقوام", "محدود" not in "محدودیت". */
+    private static final String B = "(?<!\\p{L})";
+
     /** Offer words; each different one found counts once. */
     private static final Pattern[] PROMO = {
-            p("تخفیف|(?i:\\b(off|sale|discount)\\b)"),
-            p("[0-9]+ ?[%٪]|[%٪] ?[0-9]+"),
+            p("تخفیف|(?i:\\b(off|sale|discount)\\b)|[0-9]+ ?[%٪]|[%٪] ?[0-9]+"),
             p("حراج"),
             p("جشنواره"),
-            p("ویژه"),
+            p("(فروش|پیشنهاد|طرح) ویژه"),
             p("قرعه ?کشی"),
             p("جایزه|جوایز"),
-            p("هدیه|کادو"),
+            p(B + "(هدیه|کادو)"),
             p("رایگان|(?i:\\bfree\\b)"),
-            p("قسط|اقساط"),
+            p(B + "(قسط|اقساط)"),
             p("اعتبار خرید|بن خرید|کش ?بک|(?i:cashback)"),
-            p("وام"),
-            p("امتیاز"),
-            p("فرصت|فقط تا|همین (الان|حالا|امروز)|محدود"),
-            p("بخر|بخرید|خرید کن|سفارش (بده|دهید)"),
-            p("کلیک کن|کلیک کنید|ثبت ?نام کن|عضو (شو|شوید)|دانلود کن|نصب کن|فعال ?سازی"),
-            p("بلک ?فرایدی|(?i:black ?friday)|یلدا|نوروز|روز (مادر|زن|پدر|مرد)"),
-            p("شارژ|بسته (اینترنت|هدیه)|گیگ"),
+            p(B + "وام(?!\\p{L})"),
+            p("فرصت|فقط تا|فقط امروز|همین (الان|حالا|امروز)|" + B + "محدود(?!یت)"),
+            p(B + "(بخر|بخرید|خرید کن(ید)?|سفارش (بده|دهید))(?!\\p{L})"),
+            p("(کلیک کن|ثبت ?نام کن|عضو شو|دانلود کن|نصب کن|فعال ?سازی کن)(ید)?(?!\\p{L})|فعال ?سازی سریع"),
+            p("بلک ?فرایدی|(?i:black ?friday)|روز (مادر|زن|پدر|مرد)|" + B + "نوروز(?!\\p{L})"),
     };
+
+    /**
+     * A receipt or notice about something the user did or has (an order, a ride, a bill, a loan, a top-up):
+     * such texts mention discounts and links too, but are never treated as advertising by their wording.
+     */
+    private static final Pattern TRANSACTION = p(
+            "(ثبت|انجام|فعال|صادر|واریز|تصویب|پرداخت|تحویل|ارسال|لغو|شارژ|تمدید|رزرو) (شد|گردید)"
+                    + "|پیگیری|رسید|قبض|سررسید|معوق|مصرف شده|سفارش شما|سفر شما|حساب شما|کارت شما|تراکنش|نوبت");
 
     private static final Pattern LINK = p("(?i:https?://|www\\.|\\b[a-z0-9-]+\\.(com|ir|io|net|org|me|link|ly|co|app|shop|store|site|online|xyz|info)\\b)");
     /** Link shorteners and click trackers: real messages from people almost never use them. */
@@ -178,16 +208,13 @@ final class Rules {
      * 2 for a link, 1 more for a click tracker, 1–2 for emojis, 1 for several "!".
      */
     static int adScore(String text) {
-        int words = promoWords(text);
-        int score = 2 * Math.min(words, 4);
+        int score = 2 * Math.min(promoWords(text), 4);
         if (LINK.matcher(text).find()) score += 2;
         if (TRACKER.matcher(text).find()) score += 1;
         int e = emojis(text);
         if (e >= 6) score += 2;
         else if (e >= 3) score += 1;
-        int bang = 0;
-        for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '!') bang++;
-        if (bang >= 2) score += 1;
+        if (bangs(text) >= 2) score += 1;
         return score;
     }
 
@@ -198,14 +225,28 @@ final class Rules {
     }
 
     /**
-     * At least two different offer words and a score of 6. A text from a personal mobile number (09…) also needs
-     * a link or several emojis, so a friend writing "there is a 50% discount" is not removed.
+     * At least two different offer words, a score of 6, and no sign of a receipt or notice. Then:
+     * <ul>
+     *   <li>a personal mobile number (09…) also needs a click tracker, or three offer words and three emojis — a
+     *       friend sending a shop link with "30% off" is not removed;</li>
+     *   <li>any other sender (a name, a short code, a landline) needs three offer words, or a click tracker, or
+     *       emojis or "!" as well.</li>
+     * </ul>
      */
     static boolean looksLikeAd(String num, String text) {
-        if (promoWords(text) < 2 || adScore(text) < 6) return false;
+        int words = promoWords(text);
+        if (words < 2 || adScore(text) < 6 || TRANSACTION.matcher(text).find()) return false;
+        boolean tracker = TRACKER.matcher(text).find();
+        int e = emojis(text);
         boolean mobile = num.length() == 10 && num.startsWith("9");
-        if (!mobile) return true;
-        return LINK.matcher(text).find() || emojis(text) >= 3;
+        if (mobile) return tracker || (words >= 3 && e >= 3);
+        return tracker || words >= 3 || e >= 2 || bangs(text) >= 2;
+    }
+
+    private static int bangs(String text) {
+        int n = 0;
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '!') n++;
+        return n;
     }
 
     static int emojis(String s) {
@@ -231,7 +272,9 @@ final class Rules {
      */
     static String normalizeNumber(String raw) {
         if (raw == null) return "";
-        String s = digitsToAscii(raw).trim();
+        StringBuilder clean = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) if (Character.getType(raw.charAt(i)) != Character.FORMAT) clean.append(raw.charAt(i));
+        String s = digitsToAscii(clean.toString()).trim();
         // a sender name ("Bank Mellat", "Snapp") is not a number
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
@@ -264,30 +307,46 @@ final class Rules {
     /**
      * Text for matching: Unicode compatibility forms folded (Arabic presentation forms "ﻟﻐﻮ" → "لغو", full-width
      * letters and digits), ASCII digits, Arabic ي/ك → Persian ی/ک, a zero-width non-joiner → space, every other
-     * invisible mark (direction marks and isolates, zero-width spaces, BOM, tatweel) removed, every kind of space
-     * (no-break, thin …) → one space, lower case.
+     * invisible mark (direction marks and isolates, zero-width spaces, BOM, tatweel) and vowel marks removed,
+     * every kind of space and line break → one space, lower case.
      *
-     * <p>Bulk senders put such invisible characters into "لغو۱۱" on purpose or by their software; the phone shows
+     * <p>Bulk senders put such invisible characters into "لغو۱۱", on purpose or by their software; the phone shows
      * the same text, but without this step the unsubscribe code would not be found.
      */
     static String normalizeText(String s) {
+        return normalize(s, false);
+    }
+
+    /** As {@link #normalizeText}, but line breaks stay (as one "\n"): the unsubscribe code is often on its own line. */
+    static String normalizeLines(String s) {
+        return normalize(s, true);
+    }
+
+    private static String normalize(String s, boolean keepLines) {
         if (s == null) return "";
         String t = Normalizer.normalize(s.replace('\u200C', ' '), Normalizer.Form.NFKC);
         t = digitsToAscii(t).replace('\u064A', '\u06CC').replace('\u0649', '\u06CC').replace('\u0643', '\u06A9');
         StringBuilder b = new StringBuilder(t.length());
-        boolean space = false;
+        int space = 0;          // 0 none, 1 space, 2 line break
         for (int i = 0; i < t.length(); i++) {
             char c = t.charAt(i);
-            if (c == '\u0640' || Character.getType(c) == Character.FORMAT) continue;
+            int type = Character.getType(c);
+            if (c == '\u0640' || type == Character.FORMAT || type == Character.NON_SPACING_MARK) continue;
             if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
-                space = true;
+                boolean line = c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029' || c == '\u0085';
+                space = Math.max(space, keepLines && line ? 2 : 1);
                 continue;
             }
-            if (space && b.length() > 0) b.append(' ');
-            space = false;
+            if (space > 0 && b.length() > 0) b.append(space == 2 ? '\n' : ' ');
+            space = 0;
             b.append(c);
         }
         return b.toString().toLowerCase(Locale.ROOT);
+    }
+
+    /** A sender name for comparing: case, spaces, dashes and dots do not matter ("Bank Mellat" = "BANKMELLAT"). */
+    static String nameKey(String s) {
+        return normalizeText(s).replaceAll("[\\s\\-_.]", "");
     }
 
     private static List<String> normNumbers(List<String> in) {
@@ -306,7 +365,7 @@ final class Rules {
         if (in == null) return out;
         for (String s : in) {
             if (normalizeNumber(s).isEmpty()) {
-                String n = normalizeText(s);
+                String n = nameKey(s);
                 if (!n.isEmpty()) out.add(n);
             }
         }
@@ -334,8 +393,16 @@ final class Rules {
         return false;
     }
 
-    private static boolean containsAny(String text, List<String> words) {
-        for (String w : words) if (text.contains(w)) return true;
+    /**
+     * One of the words is in the text at the start of a word ("وام" is found in "وام" and "وامی", but not in
+     * "اقوام"; "11" not inside "481123").
+     */
+    static boolean containsAny(String text, List<String> words) {
+        for (String w : words) {
+            for (int i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) {
+                if (i == 0 || !Character.isLetterOrDigit(text.charAt(i - 1)) || !Character.isLetterOrDigit(w.charAt(0))) return true;
+            }
+        }
         return false;
     }
 
