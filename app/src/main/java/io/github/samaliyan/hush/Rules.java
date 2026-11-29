@@ -88,7 +88,9 @@ final class Rules {
                     + "|(لغو|انصراف)[ \\t]*[:=]?[ \\t]*11[ \\t]+(https?://|www\\.|[a-z])"
                     + "|(ارسال|عدد|کد|بفرستید)[ \\t:]*[0-9]{1,3}(?![0-9])[ \\t]*(را |رو )?(جهت|برای)[ \\t]*(لغو|انصراف)"
                     + "[ \\t]*($|\\n|[^\\p{L}\\p{N}\\s]|ارسال|بفرست|پیامک|کنید)"
-                    + "|(^|\\n)[ \\t]*[0-9]{1,3}[ \\t]*(لغو|انصراف)[ \\t]*($|\\n)");
+                    + "|(^|\\n)[ \\t]*[0-9]{1,3}[ \\t]*(لغو|انصراف)[ \\t]*($|\\n)"
+                    // an unsubscribe link: "لغو 11l.eu/s", "لغو: https://…"
+                    + "|(لغو|انصراف)[ \\t:]*(https?://|www\\.|[a-z0-9-]+\\.[a-z]{2,6}/)");
 
     /** Login / verification code words, in Persian and English (kept only together with {@link #CODE_DIGITS}). */
     private static final Pattern CODE = Pattern.compile(
@@ -194,7 +196,9 @@ final class Rules {
             p("فرصت|فقط تا|فقط امروز|همین (الان|حالا|امروز)|" + B + "محدود(?!یت)"),
             p(B + "(بخر|بخرید|خرید کن(ید)?|سفارش (بده|دهید))(?!\\p{L})"),
             p("(کلیک کن|ثبت ?نام کن|عضو شو|دانلود کن|نصب کن|فعال ?سازی کن)(ید)?(?!\\p{L})|فعال ?سازی سریع"),
-            p("بلک ?فرایدی|(?i:black ?friday)|روز (مادر|زن|پدر|مرد)|" + B + "نوروز(?!\\p{L})"),
+            p("بلک ?فرایدی|(?i:black ?friday)|جمعه (سیاه|طلایی)|روز (مادر|زن|پدر|مرد)|" + B + "نوروز(?!\\p{L})"),
+            p(B + "برنده|شمش طلا|سکه طلا"),
+            p("(بدون|با|صفر) ?کارمزد|کارمزد صفر|کف خرید|از دست نده"),
     };
 
     /**
@@ -210,7 +214,9 @@ final class Rules {
 
     private static final Pattern LINK = p("(?i:https?://|www\\.|\\b[a-z0-9-]+\\.(com|ir|io|net|org|me|link|ly|co|app|shop|store|site|online|xyz|info)\\b)");
     /** Link shorteners and click trackers: real messages from people almost never use them. */
-    private static final Pattern TRACKER = p("(?i:adtrace|bit\\.ly|cutt\\.ly|tinyurl|yun\\.ir|b2n\\.ir|zaya\\.io|l\\.vrgl|utm_|click\\.)");
+    private static final Pattern TRACKER = p("(?i:adtrace|bit\\.ly|cutt\\.ly|tinyurl|yun\\.ir|b2n\\.ir|zaya\\.io|zbl\\.io|11l\\.eu|i\\.snpf\\.ir|l\\.vrgl|utm_|click\\."
+            // a very short domain with one short token: a link shortener ("zbl.io/MClswGri6fp", "tchl.ir/nb")
+            + "|\\b[a-z0-9]{2,5}\\.(io|eu|ly|to|gl|gd|ir|me)/[a-z0-9]{2,12}(?![a-z0-9/._-]))");
 
     private static Pattern p(String re) {
         return Pattern.compile(re);
@@ -248,8 +254,10 @@ final class Rules {
      */
     static boolean looksLikeAd(String num, String text) {
         int words = promoWords(text);
-        if (words < 2 || adScore(text) < 6 || TRANSACTION.matcher(text).find()) return false;
+        if (words < 2 || adScore(text) < 6) return false;
         boolean tracker = TRACKER.matcher(text).find();
+        // a receipt word ("قبض", "پیگیری" …) does not protect a text that pushes offers through a link shortener
+        if (TRANSACTION.matcher(text).find() && !(tracker && words >= 3)) return false;
         int e = emojis(text);
         boolean mobile = num.length() == 10 && num.startsWith("9");
         if (mobile) return tracker || (words >= 3 && e >= 3);

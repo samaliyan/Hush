@@ -21,6 +21,7 @@ public final class RulesTest {
         smart();
         audit();
         audit2();
+        reported2();
         System.out.println("RulesTest: " + passes + " passed, " + fails + " failed");
         if (fails > 0) System.exit(1);
     }
@@ -272,6 +273,20 @@ public final class RulesTest {
         remove("HAMRAH AVAL", "جشنواره قرعه کشی جایزه 🎁🎁 hamrahaval.ir تا به آرزوهایتان برسید!!", Rules.Reason.AD_CONTENT);
         Rules w = new Rules(NONE, NONE, NONE, list("11"), true);
         check(w, "+989121234567", "حراج لغو11 شد", true, Rules.Reason.BLOCKED_WORD);
+    }
+
+    /** Texts the user reported on 29 Nov (screenshots). */
+    static void reported2() {
+        remove("10001573", "خرید طلا با کارمزد صفر🎉\nویژه سرویس سرمایه‌گذاری تارا\n⏰فقط تا ۱۰ آذر\nخرید👇\nhttps://tara.mobi/servicesTab?key=microFinance\nلغو11", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("90000259", "750 تومن تخفیف🤩\nکد: SDOG\nکف خرید: 5 میلیون\nتکنولایف: tchl.ir/nb\nلغو11", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("SNAPPFOOD", "تا ۷۰٪ تخفیف سفارش گل، شیرینی، شکلات و هدیه\nویژه روز مادر رو از دست نده😮\nمامانم تو قلبم می‌مونه🩷\nسفارش از اسنپ‌فود👇\nhttps://i.snpf.ir/iqjbf\n\nلغو11", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("SNAPPFOOD", "۳۰۰ هزار تومان تخفیف خرید شیرینی و آجیل ازاسنپ‌فود🍰\nVC11WK96DMCSW30HJ\n۱۵۰ هزار تومان ۲ بار مصرف\nتا ۷ روز\ni.snpf.ir/7cya0\nلغو 11l.eu/s", Rules.Reason.UNSUBSCRIBE_CODE);
+        remove("HamraheMan", "🎁 با پرداخت قبض بدون کارمزد، برنده شمش طلا این هفته شو!\nاز «همراه من» بدون کارمزد، با وصولی آنی پرداخت کن و وارد قرعه کشی شمش طلا بشو:\n"
+                + "زمان این هفته داره میگذره:\nhttps://zbl.io/MClswGri6fp", Rules.Reason.AD_CONTENT);
+        // still kept
+        keepAny("HAMRAH AVAL", "قبض شما 125,000 ریال. مهلت پرداخت 1403/09/10. mci.ir/bill");
+        keepAny("Snapp", "سفر شما لغو شد. snapp.ir/help");
+        keepAny("+989121234567", "اینو ببین tchl.ir/nb");
     }
 
     private static void keepAny(String from, String body) {

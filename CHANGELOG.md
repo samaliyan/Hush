@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5
+
+- An unsubscribe link counts as an unsubscribe code ("لغو 11l.eu/s").
+- Smart detection knows more offers ("برنده شمش طلا", "بدون کارمزد", "جمعه سیاه", "از دست نده", "کف خرید") and link shorteners (zbl.io, i.snpf.ir and other very short links). A word such as "قبض" no longer protects an offer that comes with a link shortener.
+
 ## 1.4
 
 After a full independent review of the app:
