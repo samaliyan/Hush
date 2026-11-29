@@ -38,35 +38,20 @@ watch() {   # $1 text, $2 label, $3 seconds
 tid_of() { inbox | grep -F "$1" | sed -n 's/.*thread_id=\([0-9]*\).*/\1/p' | head -1; }
 send() { adb emu sms send "$1" "$2" >/dev/null; for i in $(seq 1 40); do inbox | grep -qF "$2" && return 0; sleep 1; done; log "NOT STORED: $2"; }
 
-# A: plain row delete, after the app has shown the text
-send 30001111 "Alpha sale text"; sleep 20
-gm_shows "Alpha sale text" && log "A: shown before delete" || log "A: NOT shown before delete (dump problem?)"
-cp "$OUT/.u.xml" "$OUT/A_before.xml"
-ID=$(inbox | grep -F "Alpha sale text" | sed -n 's/.*_id=\([0-9]*\),.*/\1/p' | head -1)
-adb shell content delete --uri "content://sms/$ID"; log "A: deleted row $ID"
-watch "Alpha sale text" "A row delete" 180 || {
-  adb shell am force-stop "$GM"; log "A: force-stopped the app"
-  watch "Alpha sale text" "A after force-stop" 60
-}
-
-# B: delete the whole conversation (thread) instead
-send 30002222 "Bravo sale text"; sleep 20
-gm_shows "Bravo sale text" && log "B: shown before delete"
-T=$(tid_of "Bravo sale text"); adb shell content delete --uri "content://sms/conversations/$T"; log "B: deleted thread $T"
-watch "Bravo sale text" "B thread delete" 120
-
-# C: row delete, then delete the (now empty) thread from mms-sms
-send 30003333 "Charlie sale text"; sleep 20
-gm_shows "Charlie sale text" && log "C: shown before delete"
-T=$(tid_of "Charlie sale text"); ID=$(inbox | grep -F "Charlie sale text" | sed -n 's/.*_id=\([0-9]*\),.*/\1/p' | head -1)
-adb shell content delete --uri "content://sms/$ID"
-adb shell content delete --uri "content://mms-sms/conversations/$T"; log "C: deleted row $ID and thread $T"
-watch "Charlie sale text" "C row+thread delete" 120
-
-# D: row delete within 1 s of arrival (what Hush does when it is quick)
-adb emu sms send 30004444 "Delta sale text" >/dev/null
-for i in $(seq 1 30); do ID=$(inbox | grep -F "Delta sale text" | sed -n 's/.*_id=\([0-9]*\),.*/\1/p' | head -1); [ -n "$ID" ] && break; sleep 0.3; done
-adb shell content delete --uri "content://sms/$ID"; log "D: deleted row $ID right after it was stored"
-sleep 10; watch "Delta sale text" "D quick delete" 60
+# Long run: delete three texts, then look after 5, 10 and 20 minutes, after a new text in the same
+# conversation, after a new text in another conversation, and after a restart of the phone.
+for n in 1 2 3; do send 3000555$n "Long run sale $n"; done; sleep 20
+gm_shows "Long run sale 1" && log "shown before delete"
+for n in 1 2 3; do ID=$(inbox | grep -F "Long run sale $n" | sed -n 's/.*_id=\([0-9]*\),.*/\1/p' | head -1); adb shell content delete --uri "content://sms/$ID"; done
+log "deleted 3 rows"; adb shell input keyevent KEYCODE_HOME
+check() { if gm_shows "Long run sale $1"; then log "$2: sale $1 still shown"; else log "$2: sale $1 GONE"; fi; adb shell input keyevent KEYCODE_HOME; }
+sleep 300; check 1 "after 5 min"
+sleep 300; check 1 "after 10 min"
+send 30005551 "New text same conversation"; sleep 15; check 1 "after a new text in the same conversation"
+send +989121234567 "Hello other conversation"; sleep 15; check 2 "after a new text elsewhere"
+sleep 420; check 3 "after 20 min"
+adb reboot; adb wait-for-device; for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done; sleep 25
+log "phone restarted"
+check 3 "after a restart"
 adb shell dumpsys package "$GM" | grep -m1 versionName | tee -a "$OUT/report.txt"
 log done
