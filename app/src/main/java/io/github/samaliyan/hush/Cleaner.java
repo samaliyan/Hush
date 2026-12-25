@@ -407,8 +407,10 @@ final class Cleaner {
                 vault.delete(copy);
                 break;
             }
+            long epoch = prefs.activeSince();
             switch (store.delete(f.msg, () -> !prefs.trial() && (since == 0 || (prefs.enabled() && prefs.activeSince() == since && prefs.accepts(f.msg))))) {
                 case REMOVED:
+                    prefs.releaseBaseline(f.msg.id, epoch);
                     if (previous >= 0) vault.delete(previous);
                     r.bodies.add(f.msg.body);
                     markRemoved(f.msg);

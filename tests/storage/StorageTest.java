@@ -301,6 +301,18 @@ public final class StorageTest {
         send(c,System.currentTimeMillis()-8000,"delayed sale");
         prefs.arrival("10001234","delayed sale");
         check(Cleaner.autoPass(c,1).removed==1,"late broadcast after resume");
+        c.inbox.execSQL("DELETE FROM sms");
+        prefs.pauseUntil(0);
+        prefs.setEnabled(true);
+        prefs.thresholds(35,60);
+        send(c,System.currentTimeMillis()+86400000,"existing sale");
+        send(c,System.currentTimeMillis(),"manual sale");
+        Cleaner.startFromNow(c);
+        long reusedId=store.maxId();
+        check(Cleaner.remove(c,Cleaner.find(c,0,10).stream().filter(f->f.msg.id==reusedId).toList()).removed==1,"manual cleanup at baseline");
+        send(c,System.currentTimeMillis(),"Big sale today only");
+        c.inbox.execSQL("UPDATE sms SET _id=? WHERE body='Big sale today only'",reusedId);
+        check(Cleaner.autoPass(c,1).removed==1 && count(c.inbox,"sms WHERE body='existing sale'")==1,"reuse after manual cleanup preserves future row");
         SQLiteDatabase v5=new SQLiteDatabase();
         v5.execSQL("CREATE TABLE removed (_id INTEGER PRIMARY KEY, body TEXT)");
         v5.execSQL("INSERT INTO removed VALUES(1,'old')");

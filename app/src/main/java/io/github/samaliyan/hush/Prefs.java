@@ -215,6 +215,15 @@ final class Prefs {
     long activeSince() { return p.getLong("active_since", 0); }
     /** Highest number a stored text had at {@link #activeSince}. */
     long baselineId() { return p.getLong("baseline_id", 0); }
+    // A provider can reuse the highest row ID after manual cleanup. Only release
+    // the one confirmed deleted slot, never expose an older (possibly future-dated) row.
+    void releaseBaseline(long id, long epoch) {
+        synchronized (LOCK) {
+            if (id > 0 && id == baselineId() && activeSince() == epoch)
+                p.edit().putLong("baseline_id", id - 1).apply();
+        }
+    }
+
     void setActive(long since, long baselineId) {
         synchronized (LOCK) {
             p.edit().putLong("active_since", baselineId < 0 ? 0 : since)
