@@ -39,6 +39,7 @@ final class Lang {
         switch (r) {
             case ALLOWED_SENDER: return R.string.why_allowed_sender;
             case REVIEW: return R.string.review_reason;
+            case PROTECTED: return R.string.protected_decision;
             case LEARNED: return R.string.learned_reason;
             case CAUTIOUS: return R.string.cautious;
             case CONTACT: return R.string.why_contact;

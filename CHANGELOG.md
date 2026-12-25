@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1
+
+- Protect recognized bank transactions, login codes and service confirmations before block rules. Use whole-word matching by default and choose other matching modes.
+- Preview a 1, 3 or 7 day dry run. Removal stays off until you explicitly exit. Inspect the score breakdown and review older messages separately.
+- Search, filter, sort and select quarantine items. Review similar messages, manage senders and opt into private notifications.
+- Review or correct local learning, isolate SIMs and domains, and reduce the weight of older choices. Prior domain-blind patterns are disabled.
+- Preserve duplicate messages separately, recheck inbox metadata and permissions before removal and recover unfinished operations.
+- Align daily statistics and stop recording message snippets. Previous activity details are cleared on upgrade. Existing message backups are retained.
+
 ## 2.0
 
 - Preview evidence scores from 0 to 100. Set separate thresholds for review and eligible automatic removals.

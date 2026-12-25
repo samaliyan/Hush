@@ -102,7 +102,7 @@ final class SmsStore {
     }
 
     /** Null is an unavailable provider, distinct from an empty page. */
-    List<Msg> after(long id, long since, long before, int limit) {
+    List<Msg> after(long id, long before, int limit) {
         return queryPage("_id > ? AND _id < ?",
                 new String[]{Long.toString(id), Long.toString(before)}, "_id DESC", limit);
     }
@@ -199,6 +199,17 @@ final class SmsStore {
             // Previously protected IDs are still available through Prefs.
         }
         return ids;
+    }
+
+    java.util.Map<Long,Msg> batchRows(List<String[]> refs) {
+        String[] ids=new String[refs.size()];
+        for(int i=0;i<ids.length;i++) ids[i]=refs.get(i)[0];
+        String placeholders=String.join(",",java.util.Collections.nCopies(ids.length,"?"));
+        List<Msg> rows=queryPage("_id IN ("+placeholders+")",ids,null,ids.length);
+        if(rows==null) return null;
+        java.util.Map<Long,Msg> out=new java.util.HashMap<>();
+        for(Msg m:rows) out.put(m.id,m);
+        return out;
     }
 
     List<Msg> byId(long id) {

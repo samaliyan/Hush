@@ -104,8 +104,9 @@ final class Cleaner {
 
     /** From now on only texts that arrive later are removed automatically (first start, or a new rule). */
     static void startFromNow(Context c) {
-        long now = System.currentTimeMillis();
-        new Prefs(c).setActive(now, new SmsStore(c).maxId());
+        Prefs prefs = new Prefs(c);
+        long now = Math.max(System.currentTimeMillis(),prefs.activeSince()+1);
+        prefs.setActive(now, new SmsStore(c).maxId());
         synchronized (KEPT) {
             KEPT.clear();
         }
@@ -207,6 +208,7 @@ final class Cleaner {
             if (decision.action == Rules.Action.REVIEW) {
                 if (scan!=null) scan.review.add(new Vault.Pending(m,decision.score,decision.adjustment));
                 if (remember) {
+                    if (!prefs.enabled() || prefs.trial()) continue;
                     vault.enqueue(m, decision);
                     if (prefs.reviewAlert()) Notices.review(c);
                 }
@@ -239,8 +241,13 @@ final class Cleaner {
             Vault vault = Vault.get(c);
             vault.reconcile(store);
             vault.syncQueue(store);
+            if(!prefs.enabled() && prefs.pauseUntil()>System.currentTimeMillis()) {
+                long id=store.maxId();
+                if(id>prefs.baselineId()) prefs.setActive(System.currentTimeMillis(),id);
+                return r;
+            }
             if (!prefs.enabled() || (!store.canWrite() && !prefs.trial()) || (prefs.trial() && !prefs.collecting())) return r;
-            if (prefs.activeSince() == 0) {
+            if (prefs.activeSince() == 0 || prefs.baselineId()<0) {
                 // The first time: what is already on the phone stays; the user looks through it in "Clean up".
                 startFromNow(c);
                 return r;
@@ -253,7 +260,7 @@ final class Cleaner {
             // when the newest page contains nothing but retained texts.
             for (int page = 0; page < (maxWaitMs < 0 ? 4 : 1); page++) {
                 if (!prefs.enabled() || prefs.activeSince() != since) break;
-                List<SmsStore.Msg> msgs = store.after(baseline, since, before, AUTO_ROWS);
+                List<SmsStore.Msg> msgs = store.after(baseline, before, AUTO_ROWS);
                 if (msgs == null) break;
                 long next = msgs.size() < AUTO_ROWS ? Long.MAX_VALUE : msgs.get(msgs.size() - 1).id;
                 msgs.removeIf(m -> m.date < since - LATE_DELIVERY_MS);
@@ -333,6 +340,13 @@ final class Cleaner {
             if (row == null || row.isEmpty() || !vault.pending(row.get(0))) return false;
             if (remove) {
                 if (!store.canWrite()) return false;
+                Prefs prefs = new Prefs(c);
+                SmsStore.Contact contact = store.contact(m.sender);
+                Rules.Verdict latest = prefs.rules().check(m.sender,m.body,false);
+                if (contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED
+                        || latest.reason == Rules.Reason.ALLOWED_SENDER || latest.reason == Rules.Reason.ALLOWED_WORD
+                        || latest.reason == Rules.Reason.CODE_OR_BANK || latest.reason == Rules.Reason.SERVICE
+                        || latest.reason == Rules.Reason.SUSPICIOUS) return false;
                 Found found = new Found(row.get(0), new Rules.Verdict(true, Rules.Reason.REVIEW));
                 if (removeLocked(c, java.util.Collections.singletonList(found), 0, 0).removed != 1) return false;
             } else {

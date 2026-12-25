@@ -413,4 +413,5 @@
         <item>Ends with</item>
         <item>Exact message</item>
     </string-array>
+    <string name="protected_decision">Kept or restored earlier</string>
 </resources>

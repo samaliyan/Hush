@@ -103,7 +103,9 @@ public final class MainActivity extends Screen {
         }
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(ui.chip(state, fg, bg));
+        android.view.View statusChip = ui.chip(state, fg, bg);
+        if (prefs.trial()) statusChip.setOnClickListener(v -> startActivity(new Intent(this, TrialActivity.class)));
+        top.addView(statusChip);
         status.addView(top);
         TextView d = ui.text(detail, 15, ui.text, Ui.REGULAR);
         d.setPadding(0, ui.dp(10), 0, 0);

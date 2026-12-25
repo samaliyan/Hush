@@ -119,8 +119,11 @@ abstract class Screen extends Activity {
     void explain(SmsStore.Msg m) {
         Prefs p=new Prefs(this);
         SmsStore.Contact contact=new SmsStore(this).contact(m.sender);
-        explain(p.assess(p.rules(),Vault.get(this),m.sender,m.body,
-                contact==SmsStore.Contact.YES || contact==SmsStore.Contact.FAILED,m.sub));
+        Rules.Assessment decision=p.assess(p.rules(),Vault.get(this),m.sender,m.body,
+                contact==SmsStore.Contact.YES || contact==SmsStore.Contact.FAILED,m.sub);
+        if (Vault.get(this).protectedSms(m) || p.legacyRestored(m))
+            decision=new Rules.Assessment(Rules.Action.KEEP, Rules.Reason.PROTECTED,0,0);
+        explain(decision);
     }
 
     String date(String pattern, long t) {

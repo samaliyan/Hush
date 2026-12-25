@@ -412,4 +412,5 @@
         <item>پایان با عبارت</item>
         <item>متن دقیق پیامک</item>
     </string-array>
+    <string name="protected_decision">قبلاً این پیامک را نگه داشته یا بازگردانده‌اید</string>
 </resources>

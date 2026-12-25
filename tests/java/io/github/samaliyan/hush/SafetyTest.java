@@ -40,6 +40,14 @@ public final class SafetyTest {
         }
         for (String sample:List.of("یادآوری پرداخت با تخفیف لغو11","مراجعه به شعبه https://example.com لغو11"))
             test(DEFAULT,"30001234",sample,Rules.Action.KEEP);
+        for(String sender:senders) {
+            for(String rule:List.of("کار","*ارت*","^کارت","$شد","=کارت شما فعال شد")) {
+                Rules r=new Rules(NONE,NONE,NONE,List.of(rule),true);
+                test(r,sender,"کارت شما فعال شد",rule.equals("کار")?Rules.Action.KEEP:Rules.Action.REMOVE);
+            }
+            for(String sample:List.of("PIN 1234 sale","کد: ۱۲۳۴ تخفیف","رمز: ۵۶۷۸ حراج لغو11"))
+                test(DEFAULT,sender,sample,Rules.Action.KEEP);
+        }
         System.out.println("SafetyTest: "+total+" cases, "+failures+" failed");
         if(failures!=0) throw new AssertionError();
     }

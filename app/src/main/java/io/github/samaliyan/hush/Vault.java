@@ -55,7 +55,7 @@ final class Vault extends SQLiteOpenHelper {
             db.execSQL("DELETE FROM activity");
         }
         if (oldV < 4) upgradeCopies(db);
-        if (oldV < 5) createInsights(db);
+        if (oldV < 5 && newV >= 5) createInsights(db);
         if (oldV < 6 && newV >= 6) {
             upgradeSafety(db);
             // Old ad snippets may contain sensitive text. Keep titles and timestamps only.
@@ -349,11 +349,13 @@ final class Vault extends SQLiteOpenHelper {
             while(c.moveToNext()) refs.add(new String[]{Long.toString(c.getLong(0)),Long.toString(c.getLong(1)),
                     Integer.toString(c.getInt(2)),c.getString(3)});
         }
+        if(refs.isEmpty()) { checkedSms=0; return; }
+        java.util.Map<Long,SmsStore.Msg> live=store.batchRows(refs);
+        if(live==null) return;
         for(String[] ref:refs) {
             checkedSms=Long.parseLong(ref[0]);
-            List<SmsStore.Msg> live=store.byId(checkedSms);
-            if(live==null) return;
-            if(live.isEmpty() || !java.util.Arrays.equals(identity(live.get(0)),ref))
+            SmsStore.Msg row=live.get(checkedSms);
+            if(row==null || !java.util.Arrays.equals(identity(row),ref))
                 getWritableDatabase().delete("review",SAME,ref);
         }
         if(refs.size()<64) checkedSms=0;
@@ -467,9 +469,24 @@ final class Vault extends SQLiteOpenHelper {
                 new Object[]{vote,System.currentTimeMillis(),key});
     }
 
-    void forget(String key) { getWritableDatabase().delete("feedback","pattern=?",new String[]{key}); }
+    void forget(String key) {
+        SQLiteDatabase db=getWritableDatabase();
+        String sender=null;
+        try(Cursor c=db.rawQuery("SELECT sender FROM feedback WHERE pattern=?",new String[]{key})) {
+            if(c.moveToFirst()) sender=c.getString(0);
+        }
+        db.delete("feedback","pattern=?",new String[]{key});
+        if(sender!=null && settings.muted(sender)) {
+            try(Cursor c=db.rawQuery("SELECT 1 FROM feedback WHERE sender=?",new String[]{sender})) {
+                if(!c.moveToFirst()) settings.mute(sender,false);
+            }
+        }
+    }
 
-    void forget() { getWritableDatabase().delete("feedback", null, null); }
+    void forget() {
+        for (PatternInfo item:patterns()) if(settings.muted(item.sender)) settings.mute(item.sender,false);
+        getWritableDatabase().delete("feedback", null, null);
+    }
 
     int learned() {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM feedback WHERE balance<>0 AND disabled=0", null)) {

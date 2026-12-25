@@ -11,23 +11,9 @@ import java.util.regex.Pattern;
 /**
  * Decides whether a text message is advertising. Plain Java (no Android), so it is unit-tested on its own.
  *
- * <p>Order of the checks (the first one that matches decides):
- * <ol>
- *   <li>sender on the user's Allow list, or a saved contact: keep;</li>
- *   <li>a word from the user's Allow words: keep;</li>
- *   <li>sender on the user's Block list (a number or the start of a number): remove;</li>
- *   <li>a word from the user's Block words: remove (the user's own rule wins over everything built in);</li>
- *   <li>a login/verification code, a bank transaction or a court notice: keep, <b>even with an unsubscribe
- *       code</b>. The unsubscribe code is also required in service texts (since autumn 2023), so it does not
- *       prove advertising;</li>
- *   <li>a service text about something the user did or has (an order, an appointment, a bill): keep;</li>
- *   <li>an unsubscribe code ("لغو۱۱", "لغو ارسال: ۱۱" …): remove;</li>
- *   <li>sent from a bulk line (1000…, 2000…, 3000…, 5000…, 9000…), if that rule is on, <b>and</b> it has a sign of
- *       advertising. Clinics, schools, couriers and banks use the same lines, so the line alone is not enough;</li>
- *   <li>the text reads like advertising (offers, discounts, instalments, gifts, links, many emojis), if smart
- *       detection is on: remove. See {@link #adScore};</li>
- *   <li>anything else: keep.</li>
- * </ol>
+ * <p>Allow lists, contacts, sensitive messages and transaction confirmations are checked first.
+ * Blocks can override advertising thresholds but cannot override these protections. The remaining
+ * candidates are scored by assess() for keeping, review or removal.
  */
 final class Rules {
 
@@ -45,6 +31,7 @@ final class Rules {
         AD_CONTENT("Reads like advertising (offers, links)"),
         CAUTIOUS("Insufficient evidence at this sensitivity"),
         REVIEW("Held for review"),
+        PROTECTED("Protected by a previous decision"),
         LEARNED("Local feedback"),
         NONE("No rule matched");
 
@@ -264,7 +251,7 @@ final class Rules {
         int promo = promoWords(text);
         boolean unsubscribe = hasUnsubscribe(num, text, lines, promo);
         if (OFFICIAL.matcher(text).find()) return keep(foreignLink(text) ? Reason.SUSPICIOUS : Reason.CODE_OR_BANK);
-        if (isCodeOrBank(text, promo, unsubscribe)) return keep(Reason.CODE_OR_BANK);
+        if (isCodeOrBank(text, promo)) return keep(Reason.CODE_OR_BANK);
         if ((unsubscribe || (adLines && isAdLine(num)) || promo > 0 || !blockWords.isEmpty() || !blockNumbers.isEmpty())
                 && (CONFIRMATION.matcher(text).find() || RECEIPT.matcher(text).find())) return keep(Reason.SERVICE);
         if (!num.isEmpty() ? startsWithAny(num, blockNumbers) : matchesExact(blockNames, name)) return remove(Reason.BLOCKED_SENDER);
@@ -306,10 +293,11 @@ final class Rules {
     // ------------------------------------------------------------------ codes, bank texts, service texts
 
     /** Transaction evidence wins over promotional footers. A quoted discount alone is not a debit. */
+    private static final Pattern DISCOUNT_CODE = p("(?:کد تخفیف|discount code|promo code|coupon code)\\s*[:：]?\\s*[0-9]");
     private static final Pattern DISCOUNT_AMOUNT = p("ریال\\s+(?:تخفیف|هدیه|جایزه)\\s+(?:خرید|ویژه|برای)");
-    private static boolean isCodeOrBank(String text, int promo, boolean unsubscribe) {
+    private static boolean isCodeOrBank(String text, int promo) {
         if (CODE.matcher(text).find() && CODE_DIGITS.matcher(text).find()) return true;
-        if (WEAK_CODE.matcher(text).find() && (text.contains("ورود") || text.contains("اعتبار") || text.contains("login"))) return true;
+        if (WEAK_CODE.matcher(text).find() && !DISCOUNT_CODE.matcher(text).find()) return true;
         if (BANK.matcher(text).find() || (WEAK_BANK.matcher(text).find() && !DISCOUNT_AMOUNT.matcher(text).find())) return true;
         return promo == 0 && (WEAK_CODE.matcher(text).find() || WEAK_BANK.matcher(text).find());
     }
@@ -649,7 +637,7 @@ final class Rules {
      * One of the words is in the text at the start of a word ("وام" is found in "وام" and "وامی", but not in
      * "اقوام"); a number not inside a longer number ("11" is found in "لغو11", not in "481123").
      */
-    // A literal matches complete words. Wildcards are accepted only at the two edges.
+    // Whole words by default. ^ prefix, $ suffix, = exact and *fragment* substring.
     static boolean containsAny(String text, List<String> words) {
         for (String pattern : words) {
             if (pattern.startsWith("^") || pattern.startsWith("$")) {

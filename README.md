@@ -30,11 +30,27 @@ SIM protection excludes selected Android subscription IDs from automatic removal
 not slot numbers. If you replace a SIM or Android assigns a new ID, check your selections again.
 Manual cleanup remains available for excluded SIMs. Activity can be filtered by period and warnings. The app is in English and Persian.
 
-## Detection in 2.0
+## Safety and testing in 2.1
+
+Dry run observes new messages for 1, 3 or 7 days. All removal paths are disabled until you
+explicitly end the trial. Only local references and scores are retained for the session. Leaving
+the trial discards its report and starts from the current inbox, without replaying trial messages.
+
+Word rules match whole words by default. The other modes use *fragment*, ^prefix, $suffix or
+=exact message. Recognized bank transactions, OTPs, receipts and confirmations take priority
+over blocks. The activity log no longer stores body snippets. Older activity details are cleared
+during the upgrade. Existing copies stay available.
+
+Old message scans show removal candidates, review candidates and kept texts separately.
+Quarantine supports search, score and SIM filters, ordering, similar messages, bulk actions
+and optional notifications. The statistics on Home use the same local calendar days as Statistics.
+The third number shows copies currently available.
+
+## Detection
 
 The default review and removal thresholds are 35 and 60 points. The detection lab previews the decision.
 The score is evidence, not a probability. A score alone cannot bypass the eligibility checks.
-Contact and allow rules take priority. Explicit block lists still override automatic notice protection.
+Contact and allow rules take priority. Blocks never override recognized sensitive messages.
 An unsubscribe footer without promotional evidence goes to review by default.
 
 Quarantine is a review queue. Original texts stay in the system inbox. Only references, fingerprints
@@ -42,8 +58,12 @@ and scores are stored for pending items. An existing item stays pending across r
 Keeping a text protects that occurrence. Removing it requires confirmation and a backup.
 Review words route matching texts to the queue unless a higher-priority rule applies.
 
-Offline learning uses a local fingerprint of the sender and normalized wording with variable URLs
-and digits replaced. Confirmed review removals add 10 points. Keeping or restoring a text subtracts 10.
+Learning keeps the sender, domain names, a pattern fingerprint and vote metadata on the device.
+Variable digits and URL paths are normalized. The host remains part of the key. Optional SIM separation
+has its own history. Older 2.0 patterns are disabled because their original domains cannot be recovered.
+The management screen lets you mute a sender, vote on a pattern or forget it. Learned promotion to
+automatic removal requires a net three positive votes. Weights drop to 75%, 50%, 25% and zero after
+30, 60, 90 and 180 days. Confirmed review removals add 10 points. Keeping or restoring a text subtracts 10.
 The adjustment is limited to ±30. Up to 2,000 patterns are retained. Learning can be disabled or reset.
 Aggregated daily statistics contain no message text and cover up to 90 days from installation of 2.0.
 
