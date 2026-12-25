@@ -32,13 +32,13 @@ final class Ui {
         ctx = c;
         dark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         if (dark) {
-            bg = 0xFF0E1116; surface = 0xFF171B22; text = 0xFFECEFF4; sub = 0xFF9AA3AF; line = 0xFF262C36;
+            bg = 0xFF0E1116; surface = 0xFF171B22; text = 0xFFECEFF4; sub = 0xFFA6AFBB; line = 0xFF262C36;
             accent = 0xFF8AB4FF; accentSoft = 0xFF1B2A42; onAccent = 0xFF0B1220;
             good = 0xFF5BD08A; goodSoft = 0xFF15301F; warn = 0xFFF2B65A; warnSoft = 0xFF372A14; danger = 0xFFF0605A;
         } else {
-            bg = 0xFFF4F6F9; surface = 0xFFFFFFFF; text = 0xFF12161C; sub = 0xFF66707D; line = 0xFFE3E7ED;
-            accent = 0xFF2563EB; accentSoft = 0xFFE7EEFD; onAccent = 0xFFFFFFFF;
-            good = 0xFF15803D; goodSoft = 0xFFE3F5EA; warn = 0xFFB45309; warnSoft = 0xFFFDF1DE; danger = 0xFFDC3B33;
+            bg = 0xFFF4F6F9; surface = 0xFFFFFFFF; text = 0xFF12161C; sub = 0xFF535D6A; line = 0xFFE3E7ED;
+            accent = 0xFF1D4ED8; accentSoft = 0xFFE7EEFD; onAccent = 0xFFFFFFFF;
+            good = 0xFF116932; goodSoft = 0xFFE3F5EA; warn = 0xFF974506; warnSoft = 0xFFFDF1DE; danger = 0xFFC02B24;
         }
     }
 
@@ -126,6 +126,7 @@ final class Ui {
         TextView t = text(s.toUpperCase(java.util.Locale.ROOT), 12, sub, MEDIUM);
         t.setLetterSpacing(0.06f);
         t.setPadding(dp(6), dp(22), dp(6), dp(8));
+        heading(t);
         return t;
     }
 
@@ -137,6 +138,7 @@ final class Ui {
         b.setPadding(dp(18), dp(10), dp(18), dp(10));
         b.setBackground(ripple(round(accent, 14), 14));
         b.setOnClickListener(click);
+        role(b, android.widget.Button.class.getName());
         return b;
     }
 
@@ -144,11 +146,26 @@ final class Ui {
     TextView softButton(String label, View.OnClickListener click) {
         TextView b = text(label, 15, accent, MEDIUM);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(44));
+        b.setMinHeight(dp(48));
         b.setPadding(dp(16), dp(8), dp(16), dp(8));
         b.setBackground(ripple(round(accentSoft, 12), 12));
         b.setOnClickListener(click);
+        role(b, android.widget.Button.class.getName());
         return b;
+    }
+
+    /** Tells a screen reader what a view is (the buttons are plain text views). */
+    static void role(View v, String className) {
+        v.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(className);
+            }
+        });
+    }
+
+    static void heading(View v) {
+        if (android.os.Build.VERSION.SDK_INT >= 28) v.setAccessibilityHeading(true);
     }
 
     /** Disables a button and shows it greyed out (for buttons that start work). */
@@ -173,15 +190,17 @@ final class Ui {
         r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (value != null) {
             TextView v = text(value, 15, sub, REGULAR);
-            v.setPadding(dp(12), 0, 0, 0);
+            v.setPaddingRelative(dp(12), 0, 0, 0);
             r.addView(v);
         }
         if (click != null) {
             TextView arrow = text("›", 22, sub, REGULAR);
-            arrow.setPadding(dp(10), 0, 0, dp(2));
+            arrow.setPaddingRelative(dp(10), 0, 0, dp(2));
+            arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             r.addView(arrow);
             r.setBackground(ripple(null, 0));
             r.setOnClickListener(click);
+            role(r, android.widget.Button.class.getName());
         }
         return r;
     }
@@ -202,11 +221,20 @@ final class Ui {
         r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Switch s = new Switch(ctx);
         s.setChecked(on);
-        s.setContentDescription(title);
-        s.setPadding(dp(12), 0, 0, 0);
+        s.setPaddingRelative(dp(12), 0, 0, 0);
+        // a screen reader meets one switch, the whole row, and not the small switch once more
+        s.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         s.setOnCheckedChangeListener((b, v) -> l.changed(s, v));
         r.addView(s);
         r.setOnClickListener(v -> s.toggle());
+        r.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(Switch.class.getName());
+                info.setCheckable(true);
+                info.setChecked(s.isChecked());
+            }
+        });
         return r;
     }
 

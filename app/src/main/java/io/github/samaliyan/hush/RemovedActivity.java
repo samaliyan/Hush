@@ -1,7 +1,9 @@
 package io.github.samaliyan.hush;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
@@ -12,14 +14,25 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Copies of the removed texts (last {@link Vault#KEEP_DAYS} days), each can be put back. */
+/** Copies of the removed texts (last {@link Vault#KEEP_DAYS} days). One, or a whole clean-up, can be put back. */
 public final class RemovedActivity extends Screen {
-    private final Set<Long> busy = new HashSet<>();
-    /** Copies being restored right now, by any screen (a turned screen is a new one). */
+    private static final int PAGE = 100;
+    /** Copies (their ids) and clean-ups (their negative numbers) being restored now, by any screen. */
     private static final Set<Long> RESTORING = new HashSet<>();
+    private int shown = PAGE;
 
     @Override String title() {
-        return "Removed texts";
+        return getString(R.string.removed_title);
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        if (b != null) shown = b.getInt("shown", PAGE);
+        super.onCreate(b);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putInt("shown", shown);
     }
 
     @Override protected void onResume() {
@@ -27,31 +40,70 @@ public final class RemovedActivity extends Screen {
         rebuild();
     }
 
+    private static boolean busy(long id) {
+        synchronized (RESTORING) {
+            return RESTORING.contains(id);
+        }
+    }
+
     @Override void build() {
-        List<Vault.Item> items = Vault.get(this).list();
-        TextView intro = ui.text("Copies are kept for " + Vault.KEEP_DAYS + " days, then deleted. "
-                + "Restore puts a text back into " + new SmsStore(this).defaultSmsAppName() + ".", 14, ui.sub, Ui.REGULAR);
+        Vault vault = Vault.get(this);
+        List<Vault.Item> items = vault.list(shown);
+        int total = vault.countSince(0);
+        TextView intro = ui.text(getString(R.string.removed_intro, Vault.KEEP_DAYS, new SmsStore(this).defaultSmsAppName()), 14, ui.sub, Ui.REGULAR);
         intro.setPadding(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(4));
         content.addView(intro);
 
         if (items.isEmpty()) {
             LinearLayout c = ui.card();
-            c.addView(ui.text("Nothing removed in the last " + Vault.KEEP_DAYS + " days.", 16, ui.text, Ui.REGULAR));
+            c.addView(ui.text(getString(R.string.removed_none, Vault.KEEP_DAYS), 16, ui.text, Ui.REGULAR));
             content.addView(c, ui.matchWrap(10));
             return;
         }
+        for (long[] b : vault.batches()) content.addView(batch(b[0], (int) b[1], b[2]), ui.matchWrap(8));
         for (Vault.Item i : items) content.addView(item(i), ui.matchWrap(8));
+        if (items.size() < total) {
+            int left = total - items.size();
+            content.addView(ui.softButton(getString(R.string.show_more, Math.min(PAGE, left), left), v -> {
+                shown += PAGE;
+                rebuild();
+            }), ui.matchWrap(14));
+        }
 
-        TextView clear = ui.softButton("Delete all copies", v -> new AlertDialog.Builder(this, ui.dialogTheme())
-                .setTitle("Delete all copies?")
-                .setMessage("The removed texts can then no longer be restored.")
-                .setPositiveButton("Delete", (d, w) -> {
+        TextView clear = ui.softButton(getString(R.string.delete_copies), v -> new AlertDialog.Builder(this, ui.dialogTheme())
+                .setTitle(R.string.delete_copies_ask)
+                .setMessage(R.string.delete_copies_text)
+                .setPositiveButton(R.string.delete, (d, w) -> {
                     Vault.get(this).clear();
                     rebuild();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show());
         content.addView(clear, ui.matchWrap(18));
+    }
+
+    /** One clean-up: how many texts it removed, and a button to put all of them back. */
+    private LinearLayout batch(final long id, final int n, long time) {
+        LinearLayout c = ui.card();
+        c.addView(ui.text(getResources().getQuantityString(R.plurals.batch_title, n, n), 15, ui.text, Ui.MEDIUM));
+        c.addView(ui.text(when(time), 12, ui.sub, Ui.REGULAR));
+        final boolean busy = busy(-id);
+        TextView all = ui.softButton(getString(busy ? R.string.restoring : R.string.restore_all), v -> {
+            if (!canWrite()) return;
+            new AlertDialog.Builder(this, ui.dialogTheme())
+                    .setTitle(getResources().getQuantityString(R.plurals.restore_all_ask, n, n))
+                    .setPositiveButton(R.string.restore, (d, w) -> run(-id, app -> {
+                        int[] r = Restorer.batch(app, id);
+                        Context t = Lang.wrap(app);
+                        return t.getResources().getQuantityString(R.plurals.restored_n, r[0], r[0])
+                                + (r[1] > 0 ? " " + t.getString(R.string.restore_refused) : "");
+                    }))
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        });
+        Ui.setBusy(all, busy);
+        c.addView(all, ui.matchWrap(10));
+        return c;
     }
 
     private LinearLayout item(final Vault.Item i) {
@@ -60,15 +112,16 @@ public final class RemovedActivity extends Screen {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout texts = ui.column();
-        TextView from = ui.text(i.sender.isEmpty() ? "Unknown sender" : i.sender, 15, ui.text, Ui.MEDIUM);
+        TextView from = ui.text(i.sender.isEmpty() ? getString(R.string.unknown_sender) : i.sender, 15, ui.text, Ui.MEDIUM);
         from.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
         texts.addView(from);
-        texts.addView(ui.text("Received " + when(i.date) + "  ·  " + i.reason, 12, ui.sub, Ui.REGULAR));
+        texts.addView(ui.text(getString(R.string.received, when(i.date)) + "  ·  " + Lang.reason(this, i.reason), 12, ui.sub, Ui.REGULAR));
         top.addView(texts, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView restore = ui.softButton(busy.contains(i.id) ? "Restoring…" : "Restore", v -> askRestore(i));
-        Ui.setBusy(restore, busy.contains(i.id));
+        boolean busy = busy(i.id);
+        TextView restore = ui.softButton(getString(busy ? R.string.restoring : R.string.restore), v -> askRestore(i));
+        Ui.setBusy(restore, busy);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = ui.dp(10);
+        lp.setMarginStart(ui.dp(10));
         top.addView(restore, lp);
         c.addView(top);
         TextView body = ui.messageText(i.body, 14, ui.text, 6);
@@ -77,70 +130,67 @@ public final class RemovedActivity extends Screen {
         return c;
     }
 
+    private boolean canWrite() {
+        if (new SmsStore(this).canWrite()) return true;
+        new AlertDialog.Builder(this, ui.dialogTheme())
+                .setTitle(R.string.restore_missing)
+                .setMessage(R.string.restore_missing_text)
+                .setPositiveButton(R.string.how_to_give, (d, w) -> startActivity(new Intent(this, SetupActivity.class)))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+        return false;
+    }
+
     private void askRestore(final Vault.Item i) {
-        if (busy.contains(i.id)) return;
-        if (!new SmsStore(this).canWrite()) {
-            new AlertDialog.Builder(this, ui.dialogTheme())
-                    .setTitle("Permission to remove is missing")
-                    .setMessage("Putting a text back needs the same permission as removing it.")
-                    .setPositiveButton("How to give it", (d, w) -> startActivity(new Intent(this, SetupActivity.class)))
-                    .setNegativeButton("Cancel", null)
-                    .show();
-            return;
-        }
+        if (busy(i.id) || !canWrite()) return;
         final CheckBox always = new CheckBox(this);
-        boolean isNumber = !Rules.normalizeNumber(i.sender).isEmpty();
-        always.setText("Never remove texts from " + i.sender);
+        boolean known = !i.sender.trim().isEmpty();
+        always.setText(getString(R.string.never_from, i.sender));
         always.setTextColor(ui.text);
+        always.setMinimumHeight(ui.dp(48));
         always.setChecked(true);
         LinearLayout box = ui.column();
         box.setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0);
-        if (isNumber) box.addView(always);
+        if (known) box.addView(always);
         new AlertDialog.Builder(this, ui.dialogTheme())
-                .setTitle("Restore this text?")
-                .setMessage("It goes back into " + new SmsStore(this).defaultSmsAppName() + " as a read text. It may take a moment to appear there.")
-                .setView(isNumber ? box : null)
-                .setPositiveButton("Restore", (d, w) -> restore(i, isNumber && always.isChecked()))
-                .setNegativeButton("Cancel", null)
+                .setTitle(R.string.restore_ask)
+                .setMessage(getString(R.string.restore_ask_text, new SmsStore(this).defaultSmsAppName()))
+                .setView(known ? box : null)
+                .setPositiveButton(R.string.restore, (d, w) -> {
+                    boolean allow = known && always.isChecked();
+                    run(i.id, app -> Lang.wrap(app).getString(Restorer.one(app, i, allow) ? R.string.restored : R.string.restore_refused));
+                })
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
-    private void restore(final Vault.Item i, final boolean allowSender) {
-        if (busy.contains(i.id)) return;        // a second tap, or a second dialog
+    private interface Work {
+        /** @return the message to show at the end */
+        String run(Context app);
+    }
+
+    private void run(final long id, final Work work) {
         synchronized (RESTORING) {
-            if (!RESTORING.add(i.id)) return;   // the same copy, from an earlier (turned) screen
+            // never two at once: a copy could be in a clean-up that is being restored
+            if (!RESTORING.isEmpty()) return;
+            RESTORING.add(id);
         }
-        busy.add(i.id);
         rebuild();
+        final Context app = getApplicationContext();
         new Thread(() -> {
-            boolean ok;
+            String msg;
             try {
-                Prefs prefs = new Prefs(this);
-                Vault vault = Vault.get(this);
-                // remembered first, so the store watcher never removes it again
-                String key = Prefs.key(i.sender, i.body);
-                boolean hadKey = prefs.restored().contains(key);
-                prefs.addRestored(i.sender, i.body);
-                // put back first, then take the copy out: the text is never in neither place
-                ok = new SmsStore(this).restore(i.sender, i.body, i.date);
-                if (ok) {
-                    vault.delete(i.id);
-                    if (allowSender) prefs.addAllowNumber(i.sender);
-                    prefs.addRemoved(-1);       // the counters count texts that stayed removed
-                } else if (!hadKey) {
-                    prefs.removeRestored(i.sender, i.body);
-                }
+                msg = work.run(app);
             } catch (RuntimeException e) {
-                ok = false;
+                msg = Lang.wrap(app).getString(R.string.restore_refused);
             } finally {
                 synchronized (RESTORING) {
-                    RESTORING.remove(i.id);
+                    RESTORING.remove(id);
                 }
             }
-            final boolean done = ok;
+            final String m = msg;
             onUi(() -> {
-                busy.remove(i.id);
-                Toast.makeText(this, done ? "Restored" : "Android did not allow putting it back.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, m, Toast.LENGTH_LONG).show();
                 rebuild();
             });
         }, "hush-restore").start();

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6
+
+After a second full review:
+
+- Real texts from 1000, 2000, 3000 and 5000 numbers (appointments, orders, bills, schools, flights) are no longer removed. The number alone is not enough any more; the text must also advertise something.
+- Login codes, bank texts and notices are kept even when they end with "لغو11", which is required in service texts too.
+- Texts that were already on the phone are never removed by themselves. Only "Clean up old texts" removes them, after you see the list and confirm. New rules apply to new texts only.
+- Restore a whole clean-up with one button. "Removed texts" shows all copies, not only the newest 1000, and they are deleted after 7 days even if you never open the app.
+- New: Persian, right to left. The language can be chosen in Settings.
+- Setup shows the steps for your phone's brand, a way without a computer (Android 11+), and what to do when Android says "Restricted setting".
+- Hush tells you when it can no longer remove texts, and warns about "court" texts whose link is not from the courts.
+- The notification of a text disappears only after the text is really removed.
+- Activity no longer shows login codes, bank texts or texts from contacts. The old list is cleared once.
+- Quick loans, betting and more hidden forms of the unsubscribe code are found.
+- "Never remove texts from …" also works for sender names. "Clean up" keeps your choices when the phone is turned.
+- Better contrast, larger buttons and screen reader support.
+
 ## 1.5
 
 - An unsubscribe link counts as an unsubscribe code ("لغو 11l.eu/s").

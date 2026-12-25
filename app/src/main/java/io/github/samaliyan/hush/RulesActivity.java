@@ -14,7 +14,7 @@ public final class RulesActivity extends Screen {
     private String testSender = "", testBody = "";
 
     @Override String title() {
-        return "Rules";
+        return getString(R.string.rules_title);
     }
 
     private interface Getter {
@@ -27,24 +27,24 @@ public final class RulesActivity extends Screen {
 
     @Override void build() {
         Prefs prefs = new Prefs(this);
-        TextView intro = ui.text("Your lists come first: a Block rule removes a text even if it looks like a login code or bank text.", 14, ui.sub, Ui.REGULAR);
+        TextView intro = ui.text(getString(R.string.rules_intro), 14, ui.sub, Ui.REGULAR);
         intro.setPadding(ui.dp(6), ui.dp(4), ui.dp(6), 0);
         content.addView(intro);
 
-        list(prefs, "Block senders", "A number, the start of a number (for example 0935), or a sender name.", true,
+        list(prefs, getString(R.string.block_senders), getString(R.string.block_senders_hint), true,
                 Prefs::blockNumbers, Prefs::setBlockNumbers);
-        list(prefs, "Block words", "Texts that contain the word or phrase.", false,
+        list(prefs, getString(R.string.block_words), getString(R.string.block_words_hint), false,
                 Prefs::blockWords, Prefs::setBlockWords);
-        list(prefs, "Allow senders", "Texts from these numbers or sender names are never removed.", true,
+        list(prefs, getString(R.string.allow_senders), getString(R.string.allow_senders_hint), true,
                 Prefs::allowNumbers, Prefs::setAllowNumbers);
-        list(prefs, "Allow words", "Texts that contain the word or phrase are never removed.", false,
+        list(prefs, getString(R.string.allow_words), getString(R.string.allow_words_hint), false,
                 Prefs::allowWords, Prefs::setAllowWords);
 
         // ---- try a text
-        content.addView(ui.section("Try a text"));
+        content.addView(ui.section(getString(R.string.try_text)));
         LinearLayout t = ui.card();
-        EditText sender = field("Sender (number or name)", testSender, LINE);
-        EditText body = field("Text", testBody, MULTI);
+        EditText sender = field(getString(R.string.try_sender), testSender, LINE);
+        EditText body = field(getString(R.string.try_body), testBody, MULTI);
         body.setMinLines(2);
         t.addView(sender);
         t.addView(body, ui.matchWrap(8));
@@ -57,9 +57,9 @@ public final class RulesActivity extends Screen {
                 answer.setText("");
                 return;
             }
-            Rules.Verdict v = new Prefs(this).rules().check(testSender, testBody, new SmsStore(this).isContact(testSender));
+            Rules.Verdict v = new Prefs(this).rules().check(testSender, testBody, new SmsStore(this).contact(testSender) == SmsStore.Contact.YES);
             answer.setTextColor(v.remove ? ui.danger : ui.good);
-            answer.setText((v.remove ? "Removed" : "Kept") + "  ·  " + v.reason.label);
+            answer.setText(getString(v.remove ? R.string.verdict_removed : R.string.verdict_kept) + "  ·  " + getString(Lang.reason(v.reason)));
         };
         android.text.TextWatcher w = new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {
@@ -82,7 +82,7 @@ public final class RulesActivity extends Screen {
     private void list(Prefs prefs, String title, String hint, boolean numbers, Getter get, Setter set) {
         content.addView(ui.section(title));
         LinearLayout c = ui.card();
-        c.setPadding(ui.dp(16), ui.dp(10), ui.dp(10), ui.dp(12));
+        c.setPaddingRelative(ui.dp(16), ui.dp(10), ui.dp(10), ui.dp(12));
         TextView h = ui.text(hint, 13, ui.sub, Ui.REGULAR);
         h.setPadding(0, 0, 0, ui.dp(6));
         c.addView(h);
@@ -95,27 +95,30 @@ public final class RulesActivity extends Screen {
             r.addView(v, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             TextView x = ui.text("✕", 16, ui.sub, Ui.REGULAR);
             x.setGravity(Gravity.CENTER);
-            x.setContentDescription("Delete " + items.get(idx));
+            x.setContentDescription(getString(R.string.delete_x, items.get(idx)));
+            Ui.role(x, android.widget.Button.class.getName());
             x.setBackground(ui.ripple(null, 0));
             x.setOnClickListener(b -> {
                 List<String> now = get.get(prefs);
                 if (at < now.size()) now.remove(at);
+                fromNow();          // first, so texts already here stay when an Allow rule goes
                 set.set(prefs, now);
                 rebuild();
             });
-            r.addView(x, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
+            r.addView(x, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
             c.addView(r);
         }
         LinearLayout add = new LinearLayout(this);
         add.setGravity(Gravity.CENTER_VERTICAL);
-        add.setPadding(0, ui.dp(6), ui.dp(6), 0);
-        EditText f = field(numbers ? "Add a number or name" : "Add a word", "", LINE);
-        TextView b = ui.softButton("Add", null);
+        add.setPaddingRelative(0, ui.dp(6), ui.dp(6), 0);
+        EditText f = field(getString(numbers ? R.string.add_sender : R.string.add_word), "", LINE);
+        TextView b = ui.softButton(getString(R.string.add), null);
         Runnable doAdd = () -> {
             String s = f.getText().toString().trim();
             if (s.isEmpty()) return;
             List<String> now = get.get(prefs);
             if (!now.contains(s)) now.add(s);
+            fromNow();              // first: a new rule never removes texts that are already on the phone
             set.set(prefs, now);
             android.view.inputmethod.InputMethodManager im = getSystemService(android.view.inputmethod.InputMethodManager.class);
             if (im != null) im.hideSoftInputFromWindow(f.getWindowToken(), 0);
@@ -129,10 +132,28 @@ public final class RulesActivity extends Screen {
         });
         add.addView(f, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = ui.dp(10);
+        lp.setMarginStart(ui.dp(10));
         add.addView(b, lp);
         c.addView(add);
         content.addView(c);
+    }
+
+    private void fromNow() {
+        Cleaner.startFromNow(getApplicationContext());
+    }
+
+    @Override protected void onCreate(android.os.Bundle b) {
+        if (b != null) {
+            testSender = b.getString("sender", "");
+            testBody = b.getString("body", "");
+        }
+        super.onCreate(b);
+    }
+
+    @Override protected void onSaveInstanceState(android.os.Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putString("sender", testSender);
+        b.putString("body", testBody);
     }
 
     private static final int LINE = 0, MULTI = 1;
@@ -149,6 +170,7 @@ public final class RulesActivity extends Screen {
         e.setInputType(kind == MULTI ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE : InputType.TYPE_CLASS_TEXT);
         if (kind == LINE) e.setSingleLine(true);
         e.setBackground(ui.round(ui.bg, 12));
+        e.setMinimumHeight(ui.dp(48));
         e.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
         return e;
     }

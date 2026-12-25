@@ -31,18 +31,24 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     private Vault(Context c) {
-        super(c, "vault.db", null, 2);
+        super(c, "vault.db", null, 3);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE removed (_id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, body TEXT NOT NULL,"
-                + " date INTEGER NOT NULL, reason TEXT NOT NULL, removed_at INTEGER NOT NULL)");
+                + " date INTEGER NOT NULL, reason TEXT NOT NULL, removed_at INTEGER NOT NULL,"
+                + " batch INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX removed_at ON removed(removed_at)");
         createActivity(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
         if (oldV < 2) createActivity(db);
+        if (oldV < 3) {
+            db.execSQL("ALTER TABLE removed ADD COLUMN batch INTEGER NOT NULL DEFAULT 0");
+            // up to 1.5 this list held the start of every kept text, login codes and bank texts included
+            db.execSQL("DELETE FROM activity");
+        }
     }
 
     private static void createActivity(SQLiteDatabase db) {
@@ -98,29 +104,45 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     /**
+     * @param batch 0, or the number of the "Clean up" that removed it (all texts of one clean-up can be restored together)
      * @return the copy's id
      * @throws RuntimeException when the copy could not be written (storage full, database broken): the caller
      *                          must then not remove the text
      */
-    long add(String sender, String body, long date, String reason) {
-        return add(sender, body, date, reason, System.currentTimeMillis());
-    }
-
-    long add(String sender, String body, long date, String reason, long removedAt) {
+    long add(String sender, String body, long date, String reason, long batch) {
         ContentValues v = new ContentValues();
         v.put("sender", sender == null ? "" : sender);
         v.put("body", body == null ? "" : body);
         v.put("date", date);
         v.put("reason", reason);
-        v.put("removed_at", removedAt);
+        v.put("removed_at", System.currentTimeMillis());
+        v.put("batch", batch);
         return getWritableDatabase().insertOrThrow("removed", null, v);
     }
 
-    /** Newest first; entries older than the keep time are dropped first. */
-    List<Item> list() {
+    /** A copy of exactly this text that is already here (from an attempt that did not finish), or -1. */
+    long find(String sender, String body, long date) {
+        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id"}, "date = ? AND sender = ? AND body = ?",
+                new String[]{Long.toString(date), sender == null ? "" : sender, body == null ? "" : body}, null, null, null, "1")) {
+            return c.moveToFirst() ? c.getLong(0) : -1;
+        }
+    }
+
+    /** The newest {@code limit} copies; copies older than the keep time are dropped first. */
+    List<Item> list(int limit) {
         purge();
+        return items(null, null, "removed_at DESC, _id DESC", limit);
+    }
+
+    /** Copies of one clean-up with an id above {@code afterId}, in order of id. */
+    List<Item> ofBatch(long batch, long afterId, int limit) {
+        return items("batch = ? AND _id > ?", new String[]{Long.toString(batch), Long.toString(afterId)}, "_id", limit);
+    }
+
+    private List<Item> items(String where, String[] args, String order, int limit) {
         List<Item> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().query("removed", null, null, null, null, null, "removed_at DESC, _id DESC", "1000")) {
+        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id", "sender", "body", "date", "reason", "removed_at"},
+                where, args, null, null, order, Integer.toString(limit))) {
             while (c.moveToNext()) {
                 Item i = new Item();
                 i.id = c.getLong(0);
@@ -131,6 +153,16 @@ final class Vault extends SQLiteOpenHelper {
                 i.removedAt = c.getLong(5);
                 out.add(i);
             }
+        }
+        return out;
+    }
+
+    /** The clean-ups that still have copies, newest first: {number, how many copies, time}. */
+    List<long[]> batches() {
+        List<long[]> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT batch, COUNT(*), MAX(removed_at) FROM removed WHERE batch > 0"
+                + " GROUP BY batch ORDER BY batch DESC", null)) {
+            while (c.moveToNext()) out.add(new long[]{c.getLong(0), c.getLong(1), c.getLong(2)});
         }
         return out;
     }
@@ -154,7 +186,11 @@ final class Vault extends SQLiteOpenHelper {
         getWritableDatabase().delete("removed", null, null);
     }
 
+    /** Deletes copies older than {@link #KEEP_DAYS} days and activity entries older than 30 days. */
     void purge() {
-        getWritableDatabase().delete("removed", "removed_at < ?", new String[]{Long.toString(System.currentTimeMillis() - KEEP_MS)});
+        long now = System.currentTimeMillis();
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("removed", "removed_at < ?", new String[]{Long.toString(now - KEEP_MS)});
+        db.delete("activity", "time < ?", new String[]{Long.toString(now - 30 * 24L * 3600_000L)});
     }
 }

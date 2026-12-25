@@ -16,7 +16,7 @@ import java.util.concurrent.Executors;
  * Optional (Notification access): takes away the messaging app's notification of a removed message.
  * When the messaging app shows a new notification, the message is already stored, so a cleaning pass
  * runs first; then every notification whose text belongs to a removed message is cancelled.
- * Android has already played the sound by then — see the "Sound only for real messages" setting.
+ * Android has already played the sound by then — see the "Sound only for real texts" setting.
  */
 public final class NotifListener extends NotificationListenerService {
     private static final Set<String> MESSAGING = new HashSet<>(Arrays.asList(
@@ -50,7 +50,7 @@ public final class NotifListener extends NotificationListenerService {
         WORK.execute(() -> {
             PASS_QUEUED.set(false);
             try {
-                Cleaner.autoPass(this, "the messaging app's notification");
+                Cleaner.autoPass(this, R.string.by_notification);
             } catch (RuntimeException ignored) {
                 // permission taken away meanwhile
             }
@@ -97,14 +97,21 @@ public final class NotifListener extends NotificationListenerService {
     private static boolean belongsToRemoved(StatusBarNotification sbn) {
         Notification n = sbn.getNotification();
         if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || (n.flags & Notification.FLAG_ONGOING_EVENT) != 0) return false;
+        Parcelable[] msgs = messages(n);
+        if (msgs != null && msgs.length > 1) {
+            // several texts in one notification: it goes only when every one of them was removed
+            for (Parcelable m : msgs) {
+                if (!(m instanceof Bundle) || !Cleaner.wasRemoved(((Bundle) m).getCharSequence("text"))) return false;
+            }
+            return true;
+        }
         if (Cleaner.wasRemoved(lastText(n))) return true;
-        return messageCount(n) <= 1 && Cleaner.wasRemovedAt(n.when);
+        return Cleaner.wasRemovedAt(n.when);
     }
 
     @SuppressWarnings("deprecation")
-    private static int messageCount(Notification n) {
-        Parcelable[] msgs = n.extras == null ? null : n.extras.getParcelableArray(Notification.EXTRA_MESSAGES);
-        return msgs == null ? 1 : msgs.length;
+    private static Parcelable[] messages(Notification n) {
+        return n.extras == null ? null : n.extras.getParcelableArray(Notification.EXTRA_MESSAGES);
     }
 
     private void cancel(StatusBarNotification sbn) {

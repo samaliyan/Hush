@@ -3,6 +3,7 @@ package io.github.samaliyan.hush;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -21,6 +22,9 @@ public final class SetupActivity extends Screen {
                 lastState = now;
                 if (now) {
                     new Prefs(SetupActivity.this).setLastDenied(0);
+                    final android.content.Context app = getApplicationContext();
+                    // texts that are already here stay, until the user looks through them in "Clean up"
+                    if (new Prefs(app).activeSince() == 0) new Thread(() -> Cleaner.startFromNow(app), "hush-from-now").start();
                     SweepJob.schedule(SetupActivity.this);
                 }
                 rebuild();
@@ -30,7 +34,7 @@ public final class SetupActivity extends Screen {
     };
 
     @Override String title() {
-        return "Permission to remove";
+        return getString(R.string.step_write);
     }
 
     @Override protected void onResume() {
@@ -53,73 +57,105 @@ public final class SetupActivity extends Screen {
         LinearLayout status = ui.card();
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(done ? ui.chip("Done", ui.good, ui.goodSoft) : ui.chip("Not given yet", ui.warn, ui.warnSoft));
+        top.addView(done ? ui.chip(getString(R.string.chip_done), ui.good, ui.goodSoft) : ui.chip(getString(R.string.not_given), ui.warn, ui.warnSoft));
         status.addView(top);
         TextView s = ui.text(done
-                ? "Hush can remove texts. The permission stays after restarts and app updates. You only need to repeat this if you uninstall Hush."
-                : "Android lets only the default messaging app remove texts. One command from a computer gives Hush the same permission, while "
-                + store.defaultSmsAppName() + " stays your messaging app. You do this once.", 15, ui.text, Ui.REGULAR);
+                ? getString(R.string.write_done)
+                : getString(R.string.write_why, store.defaultSmsAppName()), 15, ui.text, Ui.REGULAR);
         s.setPadding(0, ui.dp(10), 0, 0);
         status.addView(s);
         content.addView(status, ui.matchWrap(8));
 
-        content.addView(ui.section("On the phone"));
+        String maker = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(java.util.Locale.ROOT);
+        boolean samsung = maker.contains("samsung");
+        boolean xiaomi = maker.contains("xiaomi") || maker.contains("redmi") || maker.contains("poco");
+        content.addView(ui.section(getString(R.string.on_phone)));
         LinearLayout phone = ui.card();
-        phone.addView(numbered(1, "Open Settings › About phone › Software information, and tap Build number 7 times. "
-                + "Enter your PIN if asked. (This turns on Developer options.)"));
-        phone.addView(numbered(2, "Go back to Settings. Open Developer options (at the bottom) and turn on USB debugging."));
+        phone.addView(numbered(1, getString(samsung ? R.string.dev_samsung : xiaomi ? R.string.dev_xiaomi : R.string.dev_other)));
+        phone.addView(numbered(2, getString(xiaomi ? R.string.usb_xiaomi : R.string.usb_other)));
         content.addView(phone);
 
-        content.addView(ui.section("On the computer"));
+        content.addView(ui.section(getString(R.string.on_computer)));
         LinearLayout pc = ui.card();
-        pc.addView(numbered(3, "Download “SDK Platform-Tools” for your computer from developer.android.com/tools/releases/platform-tools "
-                + "and unzip it."));
-        pc.addView(numbered(4, "Connect the phone with a USB cable. On the phone, tap Allow when it asks “Allow USB debugging?”."));
-        pc.addView(numbered(5, "Open a command window in the unzipped platform-tools folder and run this command:"));
-
-        TextView code = ui.text(cmd, 14, ui.text, Ui.MONO);
-        code.setTextIsSelectable(true);
-        code.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-        code.setBackground(ui.round(ui.bg, 12));
-        pc.addView(code, ui.matchWrap(10));
-        TextView note = ui.text("On Windows, type .\\ before adb in PowerShell:  .\\adb shell …", 13, ui.sub, Ui.REGULAR);
+        pc.addView(numbered(3, getString(R.string.pc_download)));
+        pc.addView(numbered(4, getString(R.string.pc_connect)));
+        pc.addView(numbered(5, getString(R.string.pc_run)));
+        pc.addView(code(cmd), ui.matchWrap(10));
+        TextView note = ui.text(getString(R.string.pc_windows), 13, ui.sub, Ui.REGULAR);
         note.setPadding(0, ui.dp(8), 0, 0);
         pc.addView(note);
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setPadding(0, ui.dp(12), 0, 0);
-        TextView copy = ui.softButton("Copy", v -> {
-            ClipboardManager cm = getSystemService(ClipboardManager.class);
-            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("adb command", cmd));
-            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
-        });
-        TextView share = ui.softButton("Send to computer", v -> {
+        TextView share = ui.softButton(getString(R.string.send_to_pc), v -> {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, cmd);
             try {
-                startActivity(Intent.createChooser(i, "Send the command"));
+                startActivity(Intent.createChooser(i, getString(R.string.send_to_pc)));
             } catch (Exception ignored) {
                 // no app to share with
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        buttons.addView(copy, lp);
+        buttons.addView(copyButton(cmd), new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        lp2.leftMargin = ui.dp(10);
+        lp2.setMarginStart(ui.dp(10));
         buttons.addView(share, lp2);
         pc.addView(buttons);
-        pc.addView(numbered(6, "Come back here. This page shows Done within a few seconds. You can then turn USB debugging off again."));
+        pc.addView(numbered(6, getString(R.string.pc_back)));
         content.addView(pc);
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Wireless debugging lets the phone's own terminal give the command
+            content.addView(ui.section(getString(R.string.no_computer)));
+            LinearLayout np = ui.card();
+            np.addView(ui.text(getString(R.string.np_intro), 14, ui.sub, Ui.REGULAR));
+            np.addView(numbered(1, getString(R.string.np_termux)));
+            np.addView(code("pkg install android-tools"), ui.matchWrap(4));
+            np.addView(numbered(2, getString(R.string.np_wireless)));
+            np.addView(code("adb pair localhost:PORT CODE"), ui.matchWrap(4));
+            np.addView(numbered(3, getString(R.string.np_connect)));
+            np.addView(code("adb connect localhost:PORT"), ui.matchWrap(4));
+            np.addView(numbered(4, getString(R.string.np_run)));
+            np.addView(code(cmd), ui.matchWrap(4));
+            np.addView(copyButton(cmd), ui.matchWrap(10));
+            content.addView(np);
+        }
+
+        if (xiaomi || maker.contains("huawei") || maker.contains("honor") || maker.contains("oppo") || maker.contains("realme")
+                || maker.contains("vivo") || maker.contains("oneplus") || maker.contains("tecno") || maker.contains("infinix")) {
+            content.addView(ui.section(getString(R.string.keep_running)));
+            LinearLayout k = ui.card();
+            k.addView(ui.text(getString(R.string.keep_running_text), 15, ui.text, Ui.REGULAR));
+            content.addView(k);
+        }
+    }
+
+    /** A command: always left to right, can be selected. */
+    private TextView code(String s) {
+        TextView t = ui.text(s, 14, ui.text, Ui.MONO);
+        t.setTextIsSelectable(true);
+        t.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
+        t.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+        t.setBackground(ui.round(ui.bg, 12));
+        return t;
+    }
+
+    private TextView copyButton(String cmd) {
+        return ui.softButton(getString(R.string.copy), v -> {
+            ClipboardManager cm = getSystemService(ClipboardManager.class);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("adb command", cmd));
+            Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show();
+        });
     }
 
     private LinearLayout numbered(int n, String s) {
         LinearLayout r = new LinearLayout(this);
         r.setPadding(0, ui.dp(8), 0, ui.dp(8));
-        TextView num = ui.text(String.valueOf(n), 14, ui.accent, Ui.MEDIUM);
+        TextView num = ui.text(String.format(getResources().getConfiguration().getLocales().get(0), "%d", n), 14, ui.accent, Ui.MEDIUM);
         num.setGravity(Gravity.CENTER);
         num.setBackground(ui.round(ui.accentSoft, 14));
         r.addView(num, new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)));
         TextView t = ui.text(s, 15, ui.text, Ui.REGULAR);
-        t.setPadding(ui.dp(12), ui.dp(3), 0, 0);
+        t.setPaddingRelative(ui.dp(12), ui.dp(3), 0, 0);
         r.addView(t, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         return r;
     }

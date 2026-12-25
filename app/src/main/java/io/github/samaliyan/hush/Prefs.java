@@ -50,8 +50,11 @@ final class Prefs {
     void addAllowNumber(String n) {
         synchronized (LOCK) {
             List<String> l = allowNumbers();
-            String norm = Rules.normalizeNumber(n);
-            for (String s : l) if (Rules.normalizeNumber(s).equals(norm)) return;
+            String norm = Rules.normalizeNumber(n), name = Rules.nameKey(n);
+            for (String s : l) {
+                // a sender name ("SNAPPFOOD") has no number to compare
+                if (norm.isEmpty() ? Rules.nameKey(s).equals(name) : Rules.normalizeNumber(s).equals(norm)) return;
+            }
             l.add(n.trim());
             setAllowNumbers(l);
         }
@@ -93,22 +96,46 @@ final class Prefs {
         return new java.util.HashSet<>(p.getStringSet("restored", java.util.Collections.emptySet()));
     }
 
-    void addRestored(String sender, String body) {
+    boolean isRestored(String sender, String body) {
+        return p.getStringSet("restored", java.util.Collections.emptySet()).contains(key(sender, body));
+    }
+
+    void addRestored(java.util.Collection<String> keys) {
         synchronized (LOCK) {
             java.util.Set<String> s = restored();
-            s.add(key(sender, body));
-            p.edit().putStringSet("restored", s).apply();
+            if (s.addAll(keys)) p.edit().putStringSet("restored", s).apply();
         }
     }
 
-    void removeRestored(String sender, String body) {
+    void removeRestored(java.util.Collection<String> keys) {
         synchronized (LOCK) {
             java.util.Set<String> s = restored();
-            if (s.remove(key(sender, body))) p.edit().putStringSet("restored", s).apply();
+            if (s.removeAll(keys)) p.edit().putStringSet("restored", s).apply();
         }
     }
 
     // ------------------------------------------------------------------ state
+
+    /**
+     * Automatic removal looks only at texts that came after this moment (0 = removing has never been possible yet).
+     * Older texts are removed only through "Clean up", where the user sees them first. Moved forward when a rule
+     * is added or switched on, so a new rule never removes texts that were already there.
+     */
+    long activeSince() { return p.getLong("active_since", 0); }
+    /** Highest number a stored text had at {@link #activeSince}. */
+    long baselineId() { return p.getLong("baseline_id", 0); }
+    void setActive(long since, long baselineId) {
+        p.edit().putLong("active_since", since).putLong("baseline_id", baselineId).apply();
+    }
+
+    /** The user was already told that Hush cannot work any more. */
+    boolean stopNoticeShown() { return p.getBoolean("stop_notice", false); }
+    void setStopNoticeShown(boolean v) { p.edit().putBoolean("stop_notice", v).apply(); }
+
+    /** Language of the screens: "" = as the phone, "fa", "en". */
+    String lang() { return p.getString("lang", ""); }
+    @android.annotation.SuppressLint("ApplySharedPref")
+    void setLang(String v) { p.edit().putString("lang", v).commit(); }
 
     /** Total number of messages removed since the app was installed. */
     long removedTotal() { return p.getLong("removed_total", 0); }

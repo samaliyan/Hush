@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.text.Normalizer;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -16,11 +17,13 @@ import java.util.regex.Pattern;
  *   <li>a word from the user's Allow words: keep;</li>
  *   <li>sender on the user's Block list (a number or the start of a number): remove;</li>
  *   <li>a word from the user's Block words: remove (the user's own rule wins over everything built in);</li>
- *   <li>an unsubscribe code ("لغو۱۱", "لغو 11", "لغو ارسال: ۱۱" …). Iranian law requires it in every
- *       advertising text, and real messages (banks, codes, people) never have it: remove;</li>
- *   <li>a login/verification code (a code word and the code's digits) or a bank transaction
- *       ("مانده: 5,000,000" — a bank word followed by an amount): keep;</li>
- *   <li>sent from a bulk advertising line (1000…, 2000…, 3000…, 5000…), if that rule is on: remove;</li>
+ *   <li>a login/verification code, a bank transaction or a court notice: keep, <b>even with an unsubscribe
+ *       code</b>. The unsubscribe code is also required in service texts (since autumn 2023), so it does not
+ *       prove advertising;</li>
+ *   <li>a service text about something the user did or has (an order, an appointment, a bill): keep;</li>
+ *   <li>an unsubscribe code ("لغو۱۱", "لغو ارسال: ۱۱" …): remove;</li>
+ *   <li>sent from a bulk line (1000…, 2000…, 3000…, 5000…, 9000…), if that rule is on, <b>and</b> it has a sign of
+ *       advertising. Clinics, schools, couriers and banks use the same lines, so the line alone is not enough;</li>
  *   <li>the text reads like advertising (offers, discounts, instalments, gifts, links, many emojis), if smart
  *       detection is on: remove. See {@link #adScore};</li>
  *   <li>anything else: keep.</li>
@@ -35,8 +38,10 @@ final class Rules {
         BLOCKED_SENDER("Sender is on your Block list"),
         UNSUBSCRIBE_CODE("Has an unsubscribe code"),
         CODE_OR_BANK("Looks like a login code or bank message"),
+        SERVICE("Looks like a notice about an order, bill or appointment"),
+        SUSPICIOUS("Says it is from the courts, but the link is not theirs: may be a fraud"),
         BLOCKED_WORD("Contains a blocked word"),
-        AD_LINE("Sent from an advertising line"),
+        AD_LINE("Advertising from a bulk line"),
         AD_CONTENT("Reads like advertising (offers, links)"),
         NONE("No rule matched");
 
@@ -61,7 +66,7 @@ final class Rules {
         }
     }
 
-    /** Number starts of the bulk advertising lines in Iran. */
+    /** Number starts of the bulk lines in Iran (used for advertising and for service texts). */
     static final List<String> AD_LINE_PREFIXES = Collections.unmodifiableList(java.util.Arrays.asList("1000", "2000", "3000", "5000"));
 
     /** Words that may stand between "لغو" and the code ("لغو ارسال پیامک: ۱۱", "لغو با ارسال 11"). */
@@ -92,14 +97,27 @@ final class Rules {
                     // an unsubscribe link: "لغو 11l.eu/s", "لغو: https://…"
                     + "|(لغو|انصراف)[ \\t:]*(https?://|www\\.|[a-z0-9-]+\\.[a-z]{2,6}/)");
 
+    /** "To stop these texts send 11", "off11", "stop11". */
+    private static final Pattern UNSUBSCRIBE_OTHER = Pattern.compile(
+            "(عدم|قطع) (دریافت|ارسال)[^\\n]{0,30}?(?<![0-9])[0-9]{1,3}(?![0-9])[ \\t]*(را |رو )?(ارسال|بفرست|پیامک)");
+    private static final Pattern STOP11 = Pattern.compile("(?<![a-z0-9])(off|stop|cancel)11(?![0-9])");
+
+    /** Only "لغو 11" / "11 لغو" and nothing that says "send": a person can write this too ("جلسه امروز لغو 11"). */
+    private static final Pattern PLAIN_11 = Pattern.compile("(لغو|انصراف)[ \\t]+11[^\\p{L}\\p{N}]*|\\s*11[ \\t]*(لغو|انصراف)\\s*");
+    private static final Pattern HAS_11 = Pattern.compile("(?<![0-9])11(?![0-9])");
+
     /** Login / verification code words, in Persian and English (kept only together with {@link #CODE_DIGITS}). */
     private static final Pattern CODE = Pattern.compile(
             "(کد|رمز)\\s*(ی|های)?\\s*(تایید|تأیید|تاييد|ورود|یکبار|یک بار|پویا|فعال\\s*سازی|عبور|امنیتی|موقت|دوم|اعتبار\\s*سنجی|احراز|پیگیری)"
-                    + "|رمز\\s*پویا|کد\\s*شما|رمز\\s*شما"
-                    + "|(کد|رمز|(?i:\\bcode\\b|\\bpin\\b))\\s*(?i:is)?\\s*[:：]?\\s*[0-9]{4,8}(?![0-9])"
+                    + "|رمز\\s*پویا|کد\\s*شما|رمز\\s*شما|شناسه\\s*ورود|کد\\s*یکتا"
                     + "|(?i:\\b(otp|verification|verify|one[- ]?time|passcode|password|login code|security code|your code|auth(entication)? code)\\b)");
 
-    private static final Pattern CODE_DIGITS = Pattern.compile("(?<![0-9])[0-9]{4,8}(?![0-9])");
+    /** "کد: 48213", "Code 48213": also how shops write a discount code, so it counts only without offer words. */
+    private static final Pattern WEAK_CODE = Pattern.compile(
+            "(کد|رمز|(?i:\\bcode\\b|\\bpin\\b))\\s*(?i:is)?\\s*[:：]?\\s*([0-9]{4,8}|[0-9]{2,4}([- ][0-9]{2,4}){1,2})(?![0-9])");
+
+    /** 4–8 digits, also written in groups ("123-456", "12 34 56"). */
+    private static final Pattern CODE_DIGITS = Pattern.compile("(?<![0-9])([0-9]{4,8}|[0-9]{2,4}([- ][0-9]{2,4}){1,2})(?![0-9])");
 
     private static final String AMOUNT = "([0-9]{1,3}([,٬،.][0-9]{3})+|[0-9]{4,})";
 
@@ -111,11 +129,14 @@ final class Rules {
     private static final Pattern BANK = Pattern.compile(
             "(مانده|موجودی|برداشت|واریزی?|انتقال|(?i:mande|balance|bardasht|variz))"
                     + "(\\s+(حساب|شما|از|به|کارت|وجه|مبلغ|ریالی)){0,2}\\s*[:：=]?\\s*[+-]?" + AMOUNT
-                    + "|مانده\\s*[:：]\\s*[+-]?[0-9]+"
-                    + "|مبلغ\\s*[:：]?\\s*[+-]?" + AMOUNT + "\\s*[+-]?\\s*ریال");
+                    + "|مانده\\s*[:：]\\s*[+-]?[0-9]+");
+    /** An amount of money: also in offers, so it counts only without offer words. */
+    private static final Pattern WEAK_BANK = Pattern.compile("مبلغ\\s*[:：]?\\s*[+-]?" + AMOUNT + "\\s*[+-]?\\s*ریال");
 
     /** Messages of the courts and similar official services: always kept. */
     private static final Pattern OFFICIAL = Pattern.compile("ابلاغیه|سامانه ثنا|قوه قضاییه");
+    /** Any web address in a text; group 1 is the host. */
+    private static final Pattern HOST = Pattern.compile("(?:https?://)?((?:[a-z0-9-]+\\.)+[a-z]{2,10})(?![a-z0-9.-])");
 
     private final List<String> allowNumbers, allowNames;
     private final List<String> blockNumbers, blockNames;
@@ -165,12 +186,97 @@ final class Rules {
         if (containsAny(text, allowWords)) return keep(Reason.ALLOWED_WORD);
         if (!num.isEmpty() ? startsWithAny(num, blockNumbers) : matchesExact(blockNames, name)) return remove(Reason.BLOCKED_SENDER);
         if (containsAny(text, blockWords)) return remove(Reason.BLOCKED_WORD);
-        if (UNSUBSCRIBE.matcher(lines).find()) return remove(Reason.UNSUBSCRIBE_CODE);
-        if ((CODE.matcher(text).find() && CODE_DIGITS.matcher(text).find()) || BANK.matcher(text).find()
-                || OFFICIAL.matcher(text).find()) return keep(Reason.CODE_OR_BANK);
-        if (adLines && isAdLine(num)) return remove(Reason.AD_LINE);
+
+        int promo = promoWords(text);
+        boolean unsubscribe = hasUnsubscribe(num, text, lines, promo);
+        if (OFFICIAL.matcher(text).find()) return keep(foreignLink(text) ? Reason.SUSPICIOUS : Reason.CODE_OR_BANK);
+        if (isCodeOrBank(text, promo, unsubscribe)) return keep(Reason.CODE_OR_BANK);
+        boolean bulk = adLines && isAdLine(num);
+        if (unsubscribe || bulk) {
+            if (isService(text, promo)) return keep(Reason.SERVICE);
+            if (unsubscribe) return remove(Reason.UNSUBSCRIBE_CODE);
+            if (hasAdSign(text, promo)) return remove(Reason.AD_LINE);
+        }
         if (smart && looksLikeAd(num, text)) return remove(Reason.AD_CONTENT);
         return keep(Reason.NONE);
+    }
+
+    // ------------------------------------------------------------------ codes, bank texts, service texts
+
+    /**
+     * A clear login code always counts. A bank text with an unsubscribe code and two or more offer words, and a
+     * bare "کد 1234" or amount next to an offer word, are advertising.
+     */
+    private static boolean isCodeOrBank(String text, int promo, boolean unsubscribe) {
+        if (CODE.matcher(text).find() && CODE_DIGITS.matcher(text).find()) return true;
+        if (BANK.matcher(text).find() && !(unsubscribe && promo >= 2)) return true;
+        return promo == 0 && (WEAK_CODE.matcher(text).find() || WEAK_BANK.matcher(text).find());
+    }
+
+    /** Has a web address that is not of the courts (adliran.ir) or the government (gov.ir). */
+    private static boolean foreignLink(String text) {
+        Matcher m = HOST.matcher(text);
+        while (m.find()) {
+            String h = m.group(1);
+            if (!(h.equals("adliran.ir") || h.endsWith(".adliran.ir") || h.endsWith(".gov.ir"))) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasUnsubscribe(String num, String text, String lines, int promo) {
+        if (promo > 0 && STOP11.matcher(text).find()) return true;
+        if (UNSUBSCRIBE_OTHER.matcher(lines).find()) return true;
+        String l = SPACED_WORD.matcher(lines).replaceAll("لغو");
+        l = WORD_11.matcher(l).replaceAll("$1$2 11");
+        Matcher m = UNSUBSCRIBE.matcher(l);
+        while (m.find()) {
+            if (promo > 0) return true;
+            // Without a single offer word: only the usual code 11 counts ("تایید: 1 لغو: 2" and "کلاس لغو (10)" are
+            // not codes), and not from a person who just writes "جلسه امروز لغو 11".
+            if (!HAS_11.matcher(m.group()).find()) continue;
+            if (isMobile(num) && PLAIN_11.matcher(m.group()).matches() && !LINK.matcher(text).find()) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static final Pattern SPACED_WORD = Pattern.compile("(?<!\\p{L})ل غ و(?!\\p{L})");
+    private static final Pattern WORD_11 = Pattern.compile("(لغو|انصراف)([^\\n]{0,15}?)[ \\t]*یازده(?!\\p{L})");
+
+    /** What a service text is about, together with "شما" ("سفارش شما", "بیمه نامه شخص ثالث شما"). */
+    private static final Pattern ABOUT_YOU = Pattern.compile("(?<!\\p{L})(سفارش|مرسوله|بسته|سفر|رزرو|بلیط|بلیت|نوبت|پرداخت|وام|قسط|تسهیلات"
+            + "|بیمه ?نامه|حساب|کارت|قبض|چک|پرواز|تیکت|درخواست|پرونده|آزمایش|خودروی?|فرزند)(?!\\p{L})( [^ ]+){0,3} شما(?!\\p{L})"
+            + "|فرزند شما|خودروی شما");
+
+    /** Everyday notices (classes, deliveries, travel, outages, deadlines). Count only without any offer word, emoji or "!". */
+    private static final Pattern NOTICE = Pattern.compile("(?<!\\p{L})(جلسه|کلاس|امتحان|آزمون|کنکور|مدرسه|دانشگاه|آموزشگاه|مصاحبه|کاروان|زائر|پرواز|قطار|ترمینال|تاخیر"
+            + "|پیک|مرسوله|کد تحویل|داروی?|داروخانه|آزمایشگاه|درمانگاه|بیمارستان|دکتر|پزشک|واکسن|جریمه|خلافی|مالیات|یارانه|شارژ ساختمان"
+            + "|حقوق|قطعی|تعطیل|مهلت|یادآوری|هشدار)(?!\\p{L})"
+            + "|(قطع|لغو|برگزار|تشکیل|آماده|منقضی|تمام|اعلام) (است|شد|خواهد|می ?شود|نمی ?شود|تحویل)|به پایان رسید|شارژ [^ ]+ ماه"
+            + "|\\b(appointment|flight|delivery|delivered|package|parcel|order|delayed|confirmed|reminder|invoice)\\b");
+
+    /**
+     * A notice about something the user did or has. One offer word may be in it ("وام شما تصویب شد", an order
+     * "با ۱۵٪ تخفیف"), but then nothing else that advertises.
+     */
+    private static boolean isService(String text, int promo) {
+        boolean about = ABOUT_YOU.matcher(text).find();
+        if (promo == 0) {
+            return about || TRANSACTION.matcher(text).find()
+                    || (NOTICE.matcher(text).find() && emojis(text) == 0 && bangs(text) == 0 && !pushes(text));
+        }
+        return promo == 1 && about && emojis(text) == 0 && bangs(text) == 0 && !TRACKER.matcher(text).find();
+    }
+
+    /** A sign of advertising in a text from a bulk line. */
+    private static boolean hasAdSign(String text, int promo) {
+        if (promo > 0 || pushes(text)) return true;
+        return LINK.matcher(text).find() && (emojis(text) > 0 || bangs(text) > 0 || TRACKER.matcher(text).find());
+    }
+
+    /** A personal mobile number, normalised ("9121234567"). */
+    static boolean isMobile(String num) {
+        return num.length() == 10 && num.startsWith("9");
     }
 
     // ------------------------------------------------------------------ smart detection
@@ -182,7 +288,7 @@ final class Rules {
 
     /** Offer words; each different one found counts once. */
     private static final Pattern[] PROMO = {
-            p("تخفیف|(?i:\\b(off|sale|discount)\\b)|[0-9]+ ?[%٪]|[%٪] ?[0-9]+"),
+            p("تخفیف|(?i:\\b(off|sale|discount|offer)\\b)|[0-9]+ ?[%٪]|[%٪] ?[0-9]+"),
             p("حراج"),
             p("جشنواره"),
             p("(فروش|پیشنهاد|طرح) ویژه"),
@@ -214,9 +320,19 @@ final class Rules {
 
     private static final Pattern LINK = p("(?i:https?://|www\\.|\\b[a-z0-9-]+\\.(com|ir|io|net|org|me|link|ly|co|app|shop|store|site|online|xyz|info)\\b)");
     /** Link shorteners and click trackers: real messages from people almost never use them. */
-    private static final Pattern TRACKER = p("(?i:adtrace|bit\\.ly|cutt\\.ly|tinyurl|yun\\.ir|b2n\\.ir|zaya\\.io|zbl\\.io|11l\\.eu|i\\.snpf\\.ir|l\\.vrgl|utm_|click\\."
+    private static final Pattern TRACKER = p("(?i:(?<![a-z0-9.])(?!wa\\.me)(?:adtrace|bit\\.ly|cutt\\.ly|tinyurl|yun\\.ir|b2n\\.ir|zaya\\.io|zbl\\.io|11l\\.eu|i\\.snpf\\.ir|l\\.vrgl|utm_|click\\."
             // a very short domain with one short token: a link shortener ("zbl.io/MClswGri6fp", "tchl.ir/nb")
-            + "|\\b[a-z0-9]{2,5}\\.(io|eu|ly|to|gl|gd|ir|me)/[a-z0-9]{2,12}(?![a-z0-9/._-]))");
+            + "|\\b[a-z0-9]{2,5}\\.(io|eu|ly|to|gl|gd|ir|me)/[a-z0-9]{2,12}(?![a-z0-9/._-])))");
+
+    /** Things that are nearly always unwanted: quick loans, betting. Count only with a way to respond. */
+    private static final Pattern PUSH = p("(?<!\\p{L})وام فوری|بدون ضامن|شرط ?بندی|بونوس|کازینو|پیش ?بینی فوتبال");
+    private static final Pattern PHONE = p("(?<![0-9])0[0-9]{9,10}(?![0-9])");
+    private static final Pattern CALL = p("تماس|مشاوره");
+
+    /** A quick loan or betting offer with a phone number or a link. */
+    private static boolean pushes(String text) {
+        return PUSH.matcher(text).find() && (LINK.matcher(text).find() || PHONE.matcher(text).find());
+    }
 
     private static Pattern p(String re) {
         return Pattern.compile(re);
@@ -246,22 +362,26 @@ final class Rules {
     /**
      * At least two different offer words, a score of 6, and no sign of a receipt or notice. Then:
      * <ul>
-     *   <li>a personal mobile number (09…) also needs a click tracker, or three offer words and three emojis — a
+     *   <li>a personal mobile number (09…) needs three offer words, and a click tracker or three emojis — a
      *       friend sending a shop link with "30% off" is not removed;</li>
      *   <li>any other sender (a name, a short code, a landline) needs three offer words, or a click tracker, or
-     *       emojis or "!" as well.</li>
+     *       emojis, "!" or "call us" with a number as well.</li>
      * </ul>
+     * A quick loan or betting offer with a phone number or link is advertising from any sender.
      */
     static boolean looksLikeAd(String num, String text) {
         int words = promoWords(text);
-        if (words < 2 || adScore(text) < 6) return false;
+        // a person asking about a loan ("کسی سراغ داره؟") is not advertising one
+        boolean question = isMobile(num) && (text.indexOf('؟') >= 0 || text.indexOf('?') >= 0);
+        if (pushes(text) && !question && !TRANSACTION.matcher(text).find()) return true;
+        boolean call = CALL.matcher(text).find() && PHONE.matcher(text).find();
+        if (words < 2 || adScore(text) + (call ? 2 : 0) < 6) return false;
         boolean tracker = TRACKER.matcher(text).find();
         // a receipt word ("قبض", "پیگیری" …) does not protect a text that pushes offers through a link shortener
         if (TRANSACTION.matcher(text).find() && !(tracker && words >= 3)) return false;
         int e = emojis(text);
-        boolean mobile = num.length() == 10 && num.startsWith("9");
-        if (mobile) return tracker || (words >= 3 && e >= 3);
-        return tracker || words >= 3 || e >= 2 || bangs(text) >= 2;
+        if (isMobile(num)) return words >= 3 && (tracker || e >= 3);
+        return tracker || call || words >= 3 || e >= 2 || bangs(text) >= 2;
     }
 
     private static int bangs(String text) {
@@ -283,7 +403,8 @@ final class Rules {
     // ------------------------------------------------------------------ helpers (package-visible for tests)
 
     static boolean isAdLine(String normalizedNumber) {
-        return startsWithAny(normalizedNumber, AD_LINE_PREFIXES);
+        // 0900… is also the start of ordinary mobile numbers (10 digits)
+        return startsWithAny(normalizedNumber, AD_LINE_PREFIXES) || (normalizedNumber.startsWith("9000") && !isMobile(normalizedNumber));
     }
 
     /**

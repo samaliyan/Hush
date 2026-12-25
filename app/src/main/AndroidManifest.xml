@@ -8,12 +8,14 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.WRITE_SMS"
         tools:ignore="ProtectedPermissions" />
-    <!-- Optional: texts from saved contacts are never removed. -->
+    <!-- Texts from saved contacts are never removed. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Watch the message store again after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- "Sound only for real texts" in Vibrate mode. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- "Tell me if Hush stops". -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Updates from GitHub Releases only. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -28,16 +30,15 @@
         </intent>
     </queries>
 
-    <!-- The interface is English, so it stays left-to-right; message texts are shown in their own direction. -->
+    <!-- English and Persian; message texts and sender numbers are shown in their own direction. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:supportsRtl="false"
+        android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="false"
-        tools:ignore="RtlEnabled">
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"

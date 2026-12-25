@@ -112,14 +112,29 @@ shot 04_setup_done
 back
 shot 05_main_active
 expect "Active"
-# opening Hush removes what was left over
-expect_removed "Old sale before setup" 15
+# a text that was there before Hush could remove anything is left to the user
+expect_kept "Old sale before setup"
 
-# 4. Clean up old texts (nothing left: the pass on opening was quicker)
+# 4. Clean up old texts: shows it first, keeps the ticks when the phone is turned, asks, then removes
 scroll_to "Clean up old texts"
 tap "Clean up old texts"
-wait_for "No advertising texts found." "" 20
+wait_for "1 advertising text found" "" 20
 shot 06_clean_up
+ticked() { dump; grep -o '<node[^>]*class="android.widget.CheckBox"[^>]*>' "$OUT/.ui.xml" | grep -o ' checked="[a-z]*"' | head -1; }
+tap "Select none"
+[ "$(ticked)" = ' checked="false"' ] || fail "Select none did not untick"
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1; sleep 3
+shot 06b_clean_up_turned
+adb shell settings put system user_rotation 0; sleep 3
+[ "$(ticked)" = ' checked="false"' ] && log "ok: the choice survives turning the phone" || fail "turning the phone ticked the text again"
+tap "Select all"
+tap "Remove 1 text"
+shot 06c_clean_up_ask
+expect "Remove 1 text?"
+tap "Remove" "(?i)^remove$"
+expect_removed "Old sale before setup" 15
+wait_for "" "^Clean up: removed 1 text" 10
 back
 
 # 5. Texts arriving now
@@ -132,12 +147,20 @@ expect_removed "Big sale today only" 25
 expect_kept "Your verification code is 48213"
 expect_kept "Hi see you at 5"
 expect_kept "Bank: bardasht"
-if inbox | grep -qF "لغو11"; then
-  expect_removed "لغو11" 15
+if inbox | grep -qF "یلدا لغو11"; then
+  expect_removed "یلدا لغو11" 15
 else
   # either removed already, or the emulator could not send a Persian text: tell them apart in the Removed list
   log "(Persian text not in the store; checked in Removed texts below)"
 fi
+
+# 5a. Service texts from the same lines stay, also with an unsubscribe code (it is required in them too)
+send 30001234 "Your appointment is confirmed for Monday 10:30"
+send 30001234 "Your login code is 55821 لغو11"
+send 10004455 "نوبت شما نزد دکتر احمدی فردا ساعت 10 است لغو11"
+expect_kept "Your appointment is confirmed"
+expect_kept "login code is 55821"
+expect_kept "نوبت شما نزد دکتر"
 
 # 5b. A text delivered hours after it was sent (bulk lines do this), and a long multi-part Persian text
 adb emu sms pdu "$(python3 make_pdu.py 30004444 "Delayed panel sale" 3)" > /dev/null; log "sent a text dated 3 hours ago"
@@ -154,7 +177,8 @@ expect "Advertising from +989351112233"
 expect "Found by: arrival of the text"
 scroll_to "Kept a text from +989121234567"
 scroll_to "Advertising from 30001234"
-scroll_to "Found by: opening Hush"
+scroll_to "Clean up: removed 1 text"
+dump; grep -qF "48213" "$OUT/.ui.xml" && fail "Activity shows a login code"
 if [ -n "$(nfind "" "^Not removed yet")" ]; then fail "Activity shows a 'Not removed yet' entry"; fi
 back
 
@@ -181,6 +205,11 @@ send +989121234567 "Second hello"
 expect_kept "Second hello"
 N3=$(rows)
 [ "$N3" -eq $((N2 + 1)) ] && log "ok: restored text stays" || fail "restored text was removed again ($N2 → $N3)"
+# the whole clean-up is put back with one button
+tap "Restore all"
+shot 10b_restore_all
+tap "Restore" "(?i)^restore$"
+in_inbox "Old sale before setup" 15 && log "ok: the clean-up was restored" || fail "the clean-up was not restored"
 back
 
 # 7. Rules: add a block word through the screen, and try a text
@@ -201,10 +230,10 @@ tap "Sender (number or name)"
 adb shell input text "30001234"
 adb shell input keyevent KEYCODE_BACK; sleep 0.8      # closes the keyboard
 tap "Text"
-adb shell input text "Hello"
+adb shell input text "sale"
 adb shell input keyevent KEYCODE_BACK; sleep 0.5      # closes the keyboard
 shot 13_rules_try
-expect "Removed  ·  Sent from an advertising line"
+expect "Removed  ·  Advertising from a bulk line"
 back
 send +989121112233 "You won the lottery today"
 expect_removed "You won the lottery today" 25
@@ -246,6 +275,10 @@ send 30008888 "Sale while paused"
 expect_kept "Sale while paused" 20
 scroll_to "Remove advertising texts"
 tap "Remove advertising texts"
+sleep 2
+send +989121234567 "After the pause"
+expect_kept "After the pause"
+expect_kept "Sale while paused"         # what came during the pause is left to "Clean up"
 scroll_top
 adb shell cmd uimode night yes; sleep 2
 open_app
@@ -257,6 +290,44 @@ adb install -r "$APK" > /dev/null
 sleep 3
 send 30009999 "Sale after update"
 expect_removed "Sale after update" 25
+
+# 11. Without the permission to remove: the text stays, and Hush says that it stopped
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+adb shell appops set $PKG WRITE_SMS ignore
+send 30006666 "Sale without permission"
+expect_kept "Sale without permission"
+sleep 2
+adb shell dumpsys notification --noredact > "$OUT/notifications2.txt"
+grep -qF "Hush is not removing texts" "$OUT/notifications2.txt" && log "ok: Hush says that it stopped" || fail "no notification that Hush stopped"
+grep -qF "Sale without permission" "$OUT/notifications2.txt" && log "ok: the text that stays keeps its notification" || log "(notification of the text not seen)"
+adb shell appops set $PKG WRITE_SMS allow
+
+# 12. Persian screens, right to left
+open_app; scroll_top
+scroll_to "Language"
+tap "Language"
+shot 18_language
+tap "فارسی"
+sleep 2; scroll_top
+shot 19_fa_main
+expect "راه‌اندازی"
+tap "اجازهٔ حذف"
+shot 20_fa_setup
+for i in 1 2 3 4; do adb shell input swipe 540 1800 540 500 300; done
+shot 20b_fa_setup_bottom
+back
+scroll_to "پیامک‌های حذف‌شده"
+tap "پیامک‌های حذف‌شده"
+shot 21_fa_removed
+back
+scroll_to "قواعد"
+tap "قواعد"
+shot 22_fa_rules
+back
+scroll_to "فعالیت"
+tap "فعالیت"
+shot 23_fa_activity
+back
 
 # --- crashes
 adb logcat -d > "$OUT/logcat.txt"

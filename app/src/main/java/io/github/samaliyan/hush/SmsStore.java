@@ -77,12 +77,12 @@ final class SmsStore {
 
     String defaultSmsAppName() {
         String pkg = defaultSmsApp();
-        if (pkg == null) return "your messaging app";
+        if (pkg == null) return Lang.wrap(ctx).getString(R.string.your_sms_app);
         try {
             PackageManager pm = ctx.getPackageManager();
             return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
         } catch (Exception e) {
-            return "your messaging app";
+            return Lang.wrap(ctx).getString(R.string.your_sms_app);
         }
     }
 
@@ -98,6 +98,18 @@ final class SmsStore {
     /** Received messages newer than {@code since} (ms), newest first, at most {@code limit}. */
     List<Msg> inbox(long since, int limit) {
         return query(Telephony.Sms.DATE + " >= ?", new String[]{Long.toString(since)}, Telephony.Sms.DATE + " DESC", limit);
+    }
+
+    /** Texts stored after {@code id} or received since {@code since}, newest first by storage order. */
+    List<Msg> after(long id, long since, int limit) {
+        return query(Telephony.Sms._ID + " > ? OR " + Telephony.Sms.DATE + " >= ?",
+                new String[]{Long.toString(id), Long.toString(since)}, Telephony.Sms._ID + " DESC", limit);
+    }
+
+    /** The highest number of a received text (0 = none). */
+    long maxId() {
+        List<Msg> l = newest(1);
+        return l.isEmpty() ? 0 : l.get(0).id;
     }
 
     private List<Msg> query(String where, String[] args, String order, int limit) {
@@ -120,31 +132,40 @@ final class SmsStore {
         return out;
     }
 
+    enum Deleted { REMOVED, STILL_THERE, WAS_GONE, UNKNOWN }
+
     /**
      * Removes the message, but only if the store still has this very message under its number: the store may
      * give the number of a removed text to a new one, and a list (as in "Clean up") can be minutes old.
      *
-     * @return true when the message was removed.
+     * <p>Android can remove the text and still report an error (its process may end in between), so after a
+     * failure the store is asked again. UNKNOWN: it could not be asked; the caller must keep its copy.
      */
-    boolean delete(Msg m) {
+    Deleted delete(Msg m) {
         // Android's message store ignores a condition on content://sms/<id>, and a condition on content://sms
         // would leave the conversation list unchanged; so the message is checked first and then removed by its
         // number (under Cleaner's lock, a few milliseconds later).
-        if (!exists(m)) return false;
+        Boolean before = exists(m);
+        if (before == null) return Deleted.UNKNOWN;
+        if (!before) return Deleted.WAS_GONE;
         try {
-            return ctx.getContentResolver().delete(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)), null, null) > 0;
+            if (ctx.getContentResolver().delete(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)), null, null) > 0) {
+                return Deleted.REMOVED;
+            }
         } catch (Exception e) {
-            return false;
+            // look below what really happened
         }
+        Boolean after = exists(m);
+        return after == null ? Deleted.UNKNOWN : after ? Deleted.STILL_THERE : Deleted.REMOVED;
     }
 
-    /** The message (same number, date and text) is still in the store, as far as Hush can see. */
-    boolean exists(Msg m) {
+    /** The message (same number, date and text) is still in the store; null when the store could not be asked. */
+    private Boolean exists(Msg m) {
         try (Cursor c = ctx.getContentResolver().query(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)),
                 new String[]{Telephony.Sms._ID}, same(m), sameArgs(m), null)) {
-            return c != null && c.moveToFirst();
+            return c == null ? null : (Boolean) c.moveToFirst();
         } catch (Exception e) {
-            return false;
+            return null;
         }
     }
 
@@ -173,14 +194,18 @@ final class SmsStore {
         }
     }
 
-    /** The sender is a saved contact (false when the contacts permission was not given). */
-    boolean isContact(String sender) {
-        if (sender == null || Rules.normalizeNumber(sender).isEmpty() || !canReadContacts()) return false;
+    /** NO_ACCESS: the contacts permission is missing. FAILED: the phone did not answer, so nobody can tell. */
+    enum Contact { YES, NO, NO_ACCESS, FAILED }
+
+    Contact contact(String sender) {
+        if (sender == null || Rules.normalizeNumber(sender).isEmpty()) return Contact.NO;
+        if (!canReadContacts()) return Contact.NO_ACCESS;
         Uri u = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(sender));
         try (Cursor c = ctx.getContentResolver().query(u, new String[]{ContactsContract.PhoneLookup._ID}, null, null, null)) {
-            return c != null && c.moveToFirst();
+            if (c == null) return Contact.FAILED;
+            return c.moveToFirst() ? Contact.YES : Contact.NO;
         } catch (Exception e) {
-            return false;
+            return Contact.FAILED;
         }
     }
 

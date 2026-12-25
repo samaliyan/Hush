@@ -21,8 +21,13 @@ abstract class Screen extends Activity {
     /** Fills {@link #content}. Called on open and on {@link #rebuild()}. */
     abstract void build();
 
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Lang.wrap(base));
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().getDecorView().setLayoutDirection(getResources().getConfiguration().getLayoutDirection());
         ui = new Ui(this);
         ui.applyWindow(this);
         scroll = new ScrollView(this);
@@ -59,12 +64,14 @@ abstract class Screen extends Activity {
         h.setPadding(0, ui.dp(6), 0, ui.dp(6));
         TextView back = ui.text("‹", 30, ui.text, Ui.REGULAR);
         back.setGravity(Gravity.CENTER);
-        back.setContentDescription("Back");
+        back.setContentDescription(getString(R.string.back));
+        Ui.role(back, android.widget.Button.class.getName());
         back.setBackground(ui.ripple(null, 0));
         back.setOnClickListener(v -> finish());
-        h.addView(back, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(48)));
+        h.addView(back, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         TextView title = ui.text(t, 22, ui.text, Ui.MEDIUM);
-        title.setPadding(ui.dp(4), 0, 0, 0);
+        title.setPaddingRelative(ui.dp(4), 0, 0, 0);
+        Ui.heading(title);
         h.addView(title);
         return h;
     }
@@ -76,18 +83,27 @@ abstract class Screen extends Activity {
         });
     }
 
-    static String when(long t) {
+    /** "just now", "5 min ago", "Today 14:20" … In Persian with the Persian calendar. */
+    String when(long t) {
         long d = System.currentTimeMillis() - t;
-        if (d < 60_000) return "just now";
-        if (d < 3600_000) return (d / 60_000) + " min ago";
+        if (d < 60_000) return getString(R.string.just_now);
+        if (d < 3600_000) return getString(R.string.min_ago, (int) (d / 60_000));
+        String time = date("HH:mm", t);
         java.util.Calendar now = java.util.Calendar.getInstance(), c = java.util.Calendar.getInstance();
         c.setTimeInMillis(t);
-        String time = android.text.format.DateFormat.format("HH:mm", c).toString();
-        if (now.get(java.util.Calendar.YEAR) == c.get(java.util.Calendar.YEAR)
-                && now.get(java.util.Calendar.DAY_OF_YEAR) == c.get(java.util.Calendar.DAY_OF_YEAR)) return "Today " + time;
+        if (sameDay(now, c)) return getString(R.string.today_at, time);
         now.add(java.util.Calendar.DAY_OF_YEAR, -1);
-        if (now.get(java.util.Calendar.YEAR) == c.get(java.util.Calendar.YEAR)
-                && now.get(java.util.Calendar.DAY_OF_YEAR) == c.get(java.util.Calendar.DAY_OF_YEAR)) return "Yesterday " + time;
-        return android.text.format.DateFormat.format("d MMM yyyy, HH:mm", c).toString();
+        if (sameDay(now, c)) return getString(R.string.yesterday_at, time);
+        return date("d MMMM yyyy", t) + " · " + time;
+    }
+
+    private static boolean sameDay(java.util.Calendar a, java.util.Calendar b) {
+        return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR)
+                && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
+    }
+
+    private String date(String pattern, long t) {
+        android.icu.util.ULocale l = Lang.persian(this) ? new android.icu.util.ULocale("fa_IR@calendar=persian") : android.icu.util.ULocale.ENGLISH;
+        return new android.icu.text.SimpleDateFormat(pattern, l).format(new java.util.Date(t));
     }
 }

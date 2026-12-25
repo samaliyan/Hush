@@ -13,7 +13,7 @@ import android.telephony.SmsMessage;
  * {@link SweepJob}, so a message stored later is still removed.
  */
 public final class SmsReceiver extends BroadcastReceiver {
-    private static final long WAIT_MS = 9000;
+    private static final long WAIT_MS = 8000;
 
     @Override public void onReceive(Context context, Intent intent) {
         if (!Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(intent.getAction())) return;
@@ -46,34 +46,70 @@ public final class SmsReceiver extends BroadcastReceiver {
     private static void handle(Context c, String sender, String body) throws InterruptedException {
         Prefs prefs = new Prefs(c);
         Vault vault = Vault.get(c);
-        String from = sender == null ? "unknown sender" : sender;
-        Rules.Verdict v = prefs.rules().check(sender, body, new SmsStore(c).isContact(sender));
-        boolean ad = prefs.enabled() && v.remove;
-        if (!ad) {
-            vault.log("Kept a text from " + from, snippet(body) + "\nWhy: " + (v.remove ? "removing is paused" : v.reason.label), false);
+        SmsStore store = new SmsStore(c);
+        Context t = Lang.wrap(c);
+        String from = sender == null ? t.getString(R.string.unknown_sender) : sender;
+        SmsStore.Contact contact = store.contact(sender);
+        Rules.Verdict v = prefs.rules().check(sender, body, contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED);
+        boolean restored = prefs.isRestored(sender, body);
+        boolean unsure = v.remove && Cleaner.contactProtects(contact, v, sender);
+        if (!prefs.enabled() || !v.remove || restored || unsure) {
+            String why = !v.remove ? t.getString(Lang.reason(v.reason)) : restored ? t.getString(R.string.why_restored)
+                    : unsure ? t.getString(R.string.why_no_contacts) : t.getString(R.string.why_paused);
+            boolean fraud = v.reason == Rules.Reason.SUSPICIOUS;
+            vault.log(t.getString(R.string.log_kept, from), keptText(t, v.reason, body) + "\n" + t.getString(R.string.log_why, why), fraud);
+            if (fraud) Notices.suspicious(c, from);
             if (prefs.soundForReal()) Alert.play(c);
             return;
         }
-        vault.log("Advertising from " + from, snippet(body) + "\nWhy: " + v.reason.label, false);
-        // Its notification is taken away as soon as the messaging app shows it.
-        Cleaner.markRemoved(body);
-        NotifListener.cancelMatching();
+        if (!store.canWrite()) {
+            // The text stays, so its notification and sound must stay too.
+            prefs.setLastDenied(System.currentTimeMillis());
+            vault.log(t.getString(R.string.log_could_not), t.getString(R.string.log_no_permission, from), true);
+            Notices.checkHealth(c);
+            if (prefs.soundForReal()) Alert.play(c);
+            return;
+        }
+        vault.log(t.getString(R.string.log_ad, from), snippet(body) + "\n" + t.getString(R.string.log_why, t.getString(Lang.reason(v.reason))), false);
+        // Its notification is taken away by the pass that really removes it, never before.
         String want = Rules.normalizeText(body);
         long start = System.currentTimeMillis(), end = start + WAIT_MS;
+        if (prefs.activeSince() == 0) prefs.setActive(start - 60_000, store.maxId());      // this text is new, whatever comes first
         while (System.currentTimeMillis() < end) {
             // never wait past the end (Android gives a receiver only a few seconds; a long "Clean up" may be running)
-            Cleaner.Result r = Cleaner.autoPass(c, "arrival of the text", Math.max(0, end - System.currentTimeMillis()));
-            if (contains(r.bodies, want) || contains(r.deniedBodies, want)) return;
+            Cleaner.Result r = Cleaner.autoPass(c, R.string.by_arrival, Math.max(0, end - System.currentTimeMillis()));
+            if (contains(r.bodies, want)) return;
+            if (contains(r.deniedBodies, want)) {
+                if (prefs.soundForReal()) Alert.play(c);
+                return;
+            }
             if (Cleaner.removedSince(body, start - 1000)) return;       // another pass was quicker
             Thread.sleep(400);
         }
         // Not in the store yet (or stored differently): explain it, and look again later.
-        vault.log("Not removed yet: " + from, explainMissing(c, sender, body) + "\nHush checks again in 30 s, 2 min and 10 min.", true);
+        vault.log(t.getString(R.string.log_not_yet, from), explainMissing(c, t, sender) + "\n" + t.getString(R.string.log_again_later), true);
         SweepJob.scheduleFollowUps(c);
     }
 
+    /** What the Activity screen shows of a kept text: nothing of codes, bank texts and people's texts. */
+    private static String keptText(Context t, Rules.Reason why, String body) {
+        switch (why) {
+            case CODE_OR_BANK:
+            case CONTACT:
+            case ALLOWED_SENDER:
+                return t.getString(R.string.log_text_private);
+            default:
+                return maskDigits(snippet(body));
+        }
+    }
+
+    /** Numbers of three and more digits may be a code or an amount the rules did not recognise. */
+    static String maskDigits(String s) {
+        return s.replaceAll("\\p{Nd}(?:[,٬.]?\\p{Nd}){2,}", "•••");
+    }
+
     /** Why the text was not found: is there a stored text from this sender, and what do the rules say about it? */
-    private static String explainMissing(Context c, String sender, String body) {
+    private static String explainMissing(Context c, Context t, String sender) {
         String num = Rules.normalizeNumber(sender);
         String name = Rules.normalizeText(sender);
         Rules rules = new Prefs(c).rules();
@@ -81,11 +117,10 @@ public final class SmsReceiver extends BroadcastReceiver {
             boolean same = !num.isEmpty() ? num.equals(Rules.normalizeNumber(m.sender)) : name.equals(Rules.normalizeText(m.sender));
             if (!same) continue;
             Rules.Verdict v = rules.check(m.sender, m.body, false);
-            if (v.remove) return "The message store has it, but removing it did not work.";
-            return "The message store has a text from this sender, but stored differently, so the rules keep it ("
-                    + v.reason.label + "): " + snippet(m.body);
+            if (v.remove) return t.getString(R.string.miss_not_worked);
+            return t.getString(R.string.miss_different, t.getString(Lang.reason(v.reason)));
         }
-        return "Hush cannot see this text in the message store (" + WAIT_MS / 1000 + " s after it arrived).";
+        return t.getString(R.string.miss_not_there);
     }
 
     static String snippet(String body) {

@@ -70,17 +70,19 @@ public final class SweepJob extends JobService {
         }
     }
 
-    private static String trigger(int id) {
-        if (id == PERIODIC_ID) return "the check every 15 minutes";
-        for (int i = 0; i < FOLLOW_UP_IDS.length; i++) {
-            if (id == FOLLOW_UP_IDS[i]) return "the later check after " + (FOLLOW_UP_DELAYS[i] >= 60_000 ? FOLLOW_UP_DELAYS[i] / 60_000 + " min" : FOLLOW_UP_DELAYS[i] / 1000 + " s");
-        }
-        return "a change in the message store";
+    private static int trigger(int id) {
+        if (id == PERIODIC_ID) return R.string.by_periodic;
+        for (int f : FOLLOW_UP_IDS) if (id == f) return R.string.by_later_check;
+        return R.string.by_store_change;
     }
 
     @Override public boolean onStartJob(final JobParameters params) {
         new Thread(() -> {
             try {
+                if (params.getJobId() == PERIODIC_ID) {
+                    Vault.get(this).purge();        // copies are kept for 7 days, also when nobody opens the app
+                    Notices.checkHealth(this);
+                }
                 Cleaner.autoPass(this, trigger(params.getJobId()));
             } catch (Throwable ignored) {
                 // permission taken away meanwhile

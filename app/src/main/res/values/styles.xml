@@ -10,7 +10,7 @@
         <item name="android:colorPrimary">@color/accent</item>
     </style>
     <style name="Dialog.Light" parent="android:Theme.Material.Light.Dialog.Alert">
-        <item name="android:colorAccent">#FF2563EB</item>
+        <item name="android:colorAccent">#FF1D4ED8</item>
     </style>
     <style name="Dialog.Dark" parent="android:Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#FF8AB4FF</item>

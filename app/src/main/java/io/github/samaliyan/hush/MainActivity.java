@@ -15,7 +15,7 @@ import android.widget.TextView;
 
 /** Main screen: status, setup steps, the message tools and settings. */
 public final class MainActivity extends Screen {
-    private static final int REQ_SMS = 1, REQ_CONTACTS = 2;
+    private static final int REQ_SMS = 1, REQ_CONTACTS = 2, REQ_NOTICES = 3;
     private static final long UPDATE_CHECK_EVERY = 3600_000L;
     private Updater updater;
 
@@ -33,7 +33,8 @@ public final class MainActivity extends Screen {
         rebuild();
         // anything left over is removed whenever the app is opened
         new Thread(() -> {
-            Cleaner.Result r = Cleaner.autoPass(this, "opening Hush");
+            Cleaner.Result r = Cleaner.autoPass(getApplicationContext(), R.string.by_opening);
+            Notices.checkHealth(getApplicationContext());
             if (r.removed > 0) onUi(this::rebuild);
         }, "hush-open").start();
         Prefs p = new Prefs(this);
@@ -55,10 +56,11 @@ public final class MainActivity extends Screen {
 
         // ---- header
         TextView name = ui.text("Hush", 30, ui.text, Ui.MEDIUM);
-        name.setPadding(ui.dp(6), ui.dp(18), 0, 0);
+        name.setPaddingRelative(ui.dp(6), ui.dp(18), 0, 0);
+        Ui.heading(name);
         content.addView(name);
-        TextView tag = ui.text("Removes advertising texts from " + appName + ".", 15, ui.sub, Ui.REGULAR);
-        tag.setPadding(ui.dp(6), ui.dp(4), 0, ui.dp(4));
+        TextView tag = ui.text(getString(R.string.tagline, appName), 15, ui.sub, Ui.REGULAR);
+        tag.setPaddingRelative(ui.dp(6), ui.dp(4), 0, ui.dp(4));
         content.addView(tag);
 
         // ---- status
@@ -66,18 +68,18 @@ public final class MainActivity extends Screen {
         String state, detail;
         int fg, bg;
         if (!read || !write) {
-            state = "Setup needed";
-            detail = "Finish the steps below. Until then nothing is removed.";
+            state = getString(R.string.state_setup);
+            detail = getString(R.string.state_setup_detail);
             fg = ui.warn;
             bg = ui.warnSoft;
         } else if (!prefs.enabled()) {
-            state = "Paused";
-            detail = "Removing is switched off in Settings below.";
+            state = getString(R.string.state_paused);
+            detail = getString(R.string.state_paused_detail);
             fg = ui.sub;
             bg = ui.line;
         } else {
-            state = "Active";
-            detail = "Advertising texts are removed as soon as they arrive.";
+            state = getString(R.string.state_active);
+            detail = getString(R.string.state_active_detail);
             fg = ui.good;
             bg = ui.goodSoft;
         }
@@ -97,9 +99,9 @@ public final class MainActivity extends Screen {
         midnight.set(java.util.Calendar.MILLISECOND, 0);
         LinearLayout stats = new LinearLayout(this);
         stats.setPadding(0, ui.dp(16), 0, 0);
-        stats.addView(stat("Today", vault.countSince(midnight.getTimeInMillis())), weight());
-        stats.addView(stat("Last 7 days", vault.countSince(System.currentTimeMillis() - Vault.KEEP_DAYS * 24L * 3600_000L)), weight());
-        stats.addView(stat("Total", prefs.removedTotal()), weight());
+        stats.addView(stat(getString(R.string.stat_today), vault.countSince(midnight.getTimeInMillis())), weight());
+        stats.addView(stat(getString(R.string.stat_week), vault.countSince(System.currentTimeMillis() - Vault.KEEP_DAYS * 24L * 3600_000L)), weight());
+        stats.addView(stat(getString(R.string.stat_total), prefs.removedTotal()), weight());
         status.addView(stats);
         content.addView(status, ui.matchWrap(14));
 
@@ -107,90 +109,98 @@ public final class MainActivity extends Screen {
         if (prefs.lastDenied() > 0 && read) {
             LinearLayout w = ui.card();
             w.setBackground(ui.round(ui.warnSoft, 18));
-            String msg = write
-                    ? "Your phone refused to remove a text even though Hush has the permission. "
-                    + "Please tell the developer which phone and Android version you use."
-                    : "Hush found advertising texts but could not remove them: the permission to remove is missing. "
-                    + "Finish “Permission to remove” below.";
+            String msg = getString(write ? R.string.refused_text : R.string.missing_text);
             w.addView(ui.text(msg, 14, ui.text, Ui.REGULAR));
             content.addView(w, ui.matchWrap(12));
         }
 
         // ---- setup
-        content.addView(ui.section("Setup"));
+        content.addView(ui.section(getString(R.string.sec_setup)));
         LinearLayout setup = ui.card();
         setup.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4));
-        setup.addView(step("SMS access", "To check each new text.", read, false, false, v -> askSms()));
+        setup.addView(step(getString(R.string.step_sms), getString(R.string.step_sms_detail), read, NEEDED, false, v -> askSms()));
         setup.addView(ui.divider());
-        setup.addView(step("Permission to remove", "One time, from a computer.", write, false, true,
+        setup.addView(step(getString(R.string.step_contacts), getString(R.string.step_contacts_detail), contacts, NEEDED, false,
+                v -> askContacts()));
+        setup.addView(ui.divider());
+        setup.addView(step(getString(R.string.step_write), getString(R.string.step_write_detail), write, NEEDED, true,
                 v -> startActivity(new Intent(this, SetupActivity.class))));
         setup.addView(ui.divider());
-        setup.addView(step("Hide their notifications", "Takes away the notification of a removed text.", notif, true, true,
-                v -> openListenerSettings()));
-        setup.addView(ui.divider());
-        setup.addView(step("Keep texts from contacts", "Texts from saved contacts are never removed.", contacts, true, false,
-                v -> askContacts()));
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Android takes the permissions of an app that is not opened for months: Hush would stop without a word
+            setup.addView(step(getString(R.string.step_pause), getString(R.string.step_pause_detail),
+                    getPackageManager().isAutoRevokeWhitelisted(), RECOMMENDED, true, v -> explainPause()));
+            setup.addView(ui.divider());
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            setup.addView(step(getString(R.string.step_notices), getString(R.string.step_notices_detail), Notices.allowed(this), RECOMMENDED, false,
+                    v -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTICES)));
+            setup.addView(ui.divider());
+        }
+        setup.addView(step(getString(R.string.step_hide), getString(R.string.step_hide_detail), notif, OPTIONAL, true,
+                v -> askListener(notif)));
         content.addView(setup);
 
         // ---- messages
-        content.addView(ui.section("Messages"));
+        content.addView(ui.section(getString(R.string.sec_messages)));
         LinearLayout msgs = ui.card();
         msgs.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4));
-        msgs.addView(ui.row("Clean up old texts", "Find advertising texts already on the phone.", null,
+        msgs.addView(ui.row(getString(R.string.clean_title), getString(R.string.clean_row), null,
                 v -> startActivity(new Intent(this, CleanActivity.class))));
         msgs.addView(ui.divider());
-        msgs.addView(ui.row("Removed texts", "Kept for " + Vault.KEEP_DAYS + " days. You can restore any of them.", null,
+        msgs.addView(ui.row(getString(R.string.removed_title), getString(R.string.removed_row, Vault.KEEP_DAYS), null,
                 v -> startActivity(new Intent(this, RemovedActivity.class))));
         msgs.addView(ui.divider());
-        msgs.addView(ui.row("Rules", "Always allow or always block senders and words.", null,
+        msgs.addView(ui.row(getString(R.string.rules_title), getString(R.string.rules_row), null,
                 v -> startActivity(new Intent(this, RulesActivity.class))));
         msgs.addView(ui.divider());
-        msgs.addView(ui.row("Activity", "What Hush did with each text, and why.", null,
+        msgs.addView(ui.row(getString(R.string.activity_title), getString(R.string.activity_row), null,
                 v -> startActivity(new Intent(this, ActivityActivity.class))));
         content.addView(msgs);
 
         // ---- settings
-        content.addView(ui.section("Settings"));
+        content.addView(ui.section(getString(R.string.sec_settings)));
         LinearLayout set = ui.card();
         set.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4));
-        set.addView(ui.switchRow("Remove advertising texts", null, prefs.enabled(), (s, on) -> {
+        set.addView(ui.switchRow(getString(R.string.set_remove), null, prefs.enabled(), (s, on) -> {
+            // what arrived while it was off stays; "Clean up" finds it
+            if (on) fromNow();
             prefs.setEnabled(on);
-            // advertising that arrived while it was off is removed now
-            if (on) new Thread(() -> {
-                try {
-                    Cleaner.autoPass(getApplicationContext(), "switching removing on");
-                } catch (RuntimeException ignored) {
-                    // the next trigger tries again
-                }
-            }, "hush-on").start();
             rebuild();
         }));
         set.addView(ui.divider());
-        set.addView(ui.switchRow("Advertising lines",
-                "Also remove texts from numbers that start with 1000, 2000, 3000 or 5000. Login codes and bank texts from them are kept.",
-                prefs.adLines(), (s, on) -> prefs.setAdLines(on)));
+        set.addView(ui.switchRow(getString(R.string.set_lines),
+                getString(R.string.set_lines_detail),
+                prefs.adLines(), (s, on) -> {
+                    if (on) fromNow();
+                    prefs.setAdLines(on);
+                }));
         set.addView(ui.divider());
-        set.addView(ui.switchRow("Smart detection",
-                "Also remove advertising that has no unsubscribe code (operators, shops): offers, discounts, instalments, "
-                        + "gifts and links together. Contacts, login codes and bank texts are kept.",
-                prefs.smart(), (s, on) -> prefs.setSmart(on)));
+        set.addView(ui.switchRow(getString(R.string.set_smart),
+                getString(R.string.set_smart_detail),
+                prefs.smart(), (s, on) -> {
+                    if (on) fromNow();
+                    prefs.setSmart(on);
+                }));
         set.addView(ui.divider());
-        set.addView(ui.switchRow("Sound only for real texts",
-                "Android plays the sound before a text can be removed. With this on, " + appName
-                        + " stays silent and Hush plays the sound only for texts it keeps.",
+        set.addView(ui.switchRow(getString(R.string.set_sound),
+                getString(R.string.set_sound_detail, appName),
                 prefs.soundForReal(), (s, on) -> {
                     prefs.setSoundForReal(on);
                     if (on) explainSound(appName);
                 }));
+        set.addView(ui.divider());
+        set.addView(ui.row(getString(R.string.set_language), null, getString(prefs.lang().equals("fa") ? R.string.lang_fa
+                : prefs.lang().equals("en") ? R.string.lang_en : R.string.lang_phone), v -> chooseLanguage()));
         content.addView(set);
 
         // ---- about
-        content.addView(ui.section("About"));
+        content.addView(ui.section(getString(R.string.sec_about)));
         LinearLayout about = ui.card();
         about.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4));
-        about.addView(ui.row("Check for updates", null, "Version " + updater.versionName(), v -> updater.check(false)));
+        about.addView(ui.row(getString(R.string.check_updates), null, getString(R.string.version, updater.versionName()), v -> updater.check(false)));
         about.addView(ui.divider());
-        about.addView(ui.row("Project page", "github.com/" + Updater.REPO, null,
+        about.addView(ui.row(getString(R.string.project_page), "github.com/" + Updater.REPO, null,
                 v -> open(Uri.parse(Updater.REPO_URL))));
         content.addView(about);
     }
@@ -203,34 +213,83 @@ public final class MainActivity extends Screen {
 
     private LinearLayout stat(String label, long n) {
         LinearLayout l = ui.column();
-        l.addView(ui.text(String.valueOf(n), 22, ui.text, Ui.MEDIUM));
+        l.addView(ui.text(String.format(getResources().getConfiguration().getLocales().get(0), "%d", n), 22, ui.text, Ui.MEDIUM));
         TextView t = ui.text(label, 13, ui.sub, Ui.REGULAR);
         t.setPadding(0, ui.dp(2), 0, 0);
         l.addView(t);
         return l;
     }
 
+    private static final int NEEDED = 0, RECOMMENDED = 1, OPTIONAL = 2;
+
     /** A setup step; a finished one is no longer tappable, except where it can be changed back. */
-    private LinearLayout step(String title, String detail, boolean done, boolean optional, boolean tapWhenDone,
+    private LinearLayout step(String title, String detail, boolean done, int kind, boolean tapWhenDone,
                               android.view.View.OnClickListener click) {
         boolean tappable = !done || tapWhenDone;
         LinearLayout r = ui.row(title, detail, null, tappable ? click : null);
-        TextView chip = done ? ui.chip("Done", ui.good, ui.goodSoft)
-                : optional ? ui.chip("Optional", ui.sub, ui.line) : ui.chip("Needed", ui.warn, ui.warnSoft);
+        TextView chip = done ? ui.chip(getString(R.string.chip_done), ui.good, ui.goodSoft)
+                : kind == NEEDED ? ui.chip(getString(R.string.chip_needed), ui.warn, ui.warnSoft)
+                : ui.chip(getString(kind == RECOMMENDED ? R.string.chip_recommended : R.string.chip_optional), ui.sub, ui.line);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = ui.dp(10);
+        lp.setMarginStart(ui.dp(10));
         r.addView(chip, tappable ? r.getChildCount() - 1 : r.getChildCount(), lp);      // before the "›"
         return r;
     }
 
+    /** Called before a rule is switched on: it applies to texts that arrive from now on. */
+    private void fromNow() {
+        Cleaner.startFromNow(getApplicationContext());
+    }
+
+    private void chooseLanguage() {
+        final String[] codes = {"", "fa", "en"};
+        String now = new Prefs(this).lang();
+        int at = now.equals("fa") ? 1 : now.equals("en") ? 2 : 0;
+        new AlertDialog.Builder(this, ui.dialogTheme())
+                .setTitle(R.string.set_language)
+                .setSingleChoiceItems(new String[]{getString(R.string.lang_phone), getString(R.string.lang_fa), getString(R.string.lang_en)}, at, (d, i) -> {
+                    new Prefs(this).setLang(codes[i]);
+                    d.dismiss();
+                    recreate();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void explainPause() {
+        new AlertDialog.Builder(this, ui.dialogTheme())
+                .setTitle(R.string.step_pause)
+                .setMessage(R.string.pause_text)
+                .setPositiveButton(R.string.open_settings, (d, w) -> open(appInfo()))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private Intent appInfo() {
+        return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null));
+    }
+
+    /** Android 13+ blocks this access for apps that do not come from a store, until the user allows it once. */
+    private void askListener(boolean given) {
+        if (given || Build.VERSION.SDK_INT < 33) {
+            openListenerSettings();
+            return;
+        }
+        new AlertDialog.Builder(this, ui.dialogTheme())
+                .setTitle(R.string.step_hide)
+                .setMessage(getString(R.string.listener_text) + "\n\n" + getString(R.string.restricted_text))
+                .setPositiveButton(R.string.open_access, (d, w) -> openListenerSettings())
+                .setNeutralButton(R.string.app_info, (d, w) -> open(appInfo()))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
     private void explainSound(String appName) {
         new AlertDialog.Builder(this, ui.dialogTheme())
-                .setTitle("Silence " + appName)
-                .setMessage("In " + appName + ", turn off the sound of message notifications. The notifications stay; "
-                        + "only the sound stops.\n\nHush then plays the phone's notification sound for each text it keeps, "
-                        + "and nothing for advertising. It follows Silent, Vibrate and Do Not Disturb.")
-                .setPositiveButton("Open its settings", (dlg, w) -> openAppNotificationSettings(new SmsStore(this).defaultSmsApp()))
-                .setNegativeButton("Later", null)
+                .setTitle(getString(R.string.sound_title, appName))
+                .setMessage(getString(R.string.sound_text, appName))
+                .setPositiveButton(getString(R.string.open_its_settings), (dlg, w) -> openAppNotificationSettings(new SmsStore(this).defaultSmsApp()))
+                .setNegativeButton(getString(R.string.later), null)
                 .show();
     }
 
@@ -251,17 +310,17 @@ public final class MainActivity extends Screen {
         if (!all && perms.length > 0 && !shouldShowRequestPermissionRationale(perms[0])) {
             // Android does not ask again after "Don't allow" twice: send the user to the app's settings
             new AlertDialog.Builder(this, ui.dialogTheme())
-                    .setTitle(code == REQ_SMS ? "SMS access is off" : "Contacts access is off")
-                    .setMessage("Android will not ask again. Open Hush's settings, tap Permissions and allow "
-                            + (code == REQ_SMS ? "SMS." : "Contacts."))
-                    .setPositiveButton("Open settings", (d, w) -> open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", getPackageName(), null))))
-                    .setNegativeButton("Cancel", null)
+                    .setTitle(code == REQ_SMS ? R.string.sms_off : code == REQ_CONTACTS ? R.string.contacts_off : R.string.notices_off)
+                    .setMessage(getString(R.string.no_more_asking) + (Build.VERSION.SDK_INT >= 33 && code == REQ_SMS
+                            ? "\n\n" + getString(R.string.restricted_text) : ""))
+                    .setPositiveButton(R.string.open_settings, (d, w) -> open(appInfo()))
+                    .setNegativeButton(getString(R.string.cancel), null)
                     .show();
         }
         if (all && code == REQ_SMS) {
             SweepJob.schedule(this);
-            new Thread(() -> Cleaner.autoPass(this, "SMS access given"), "hush-first").start();
+            // friends' texts are only safe when Hush can see who is a contact, so that is asked right away
+            if (!new SmsStore(this).canReadContacts()) askContacts();
         }
         rebuild();
     }
@@ -306,7 +365,7 @@ public final class MainActivity extends Screen {
         try {
             startActivity(i);
         } catch (Exception e) {
-            android.widget.Toast.makeText(this, "Could not open it on this phone.", android.widget.Toast.LENGTH_LONG).show();
+            android.widget.Toast.makeText(this, getString(R.string.cannot_open), android.widget.Toast.LENGTH_LONG).show();
         }
     }
 }

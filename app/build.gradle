@@ -2,10 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
-// Release builds are signed with signing/hush.p12 when the SIGNING_PASSWORD secret is available
+// Release builds are signed with the app key (SIGNING_KEY_FILE, else signing/hush.p12) when the SIGNING_PASSWORD secret is available
 // (GitHub Actions). Without it (local builds, emulator tests) the debug key is used.
 def signingPassword = System.getenv('SIGNING_PASSWORD')
-def keyFile = rootProject.file('signing/hush.p12')
+def keyFile = rootProject.file(System.getenv('SIGNING_KEY_FILE') ?: 'signing/hush.p12')
 def useKey = signingPassword && keyFile.exists()
 
 android {
@@ -18,7 +18,7 @@ android {
         targetSdk 34
         // Every GitHub build gets a higher number, so the in-app updater and Android accept it as newer.
         versionCode((System.getenv('BUILD_NUMBER') ?: '1') as int)
-        versionName '1.5'
+        versionName '1.6'
     }
 
     signingConfigs {
