@@ -18,6 +18,13 @@ public final class MainActivity extends Screen {
     private static final int REQ_SMS = 1, REQ_CONTACTS = 2, REQ_NOTICES = 3;
     private static final long UPDATE_CHECK_EVERY = 3600_000L;
     private Updater updater;
+    private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable refreshPause = this::rebuild;
+
+    @Override protected void onPause() {
+        timer.removeCallbacks(refreshPause);
+        super.onPause();
+    }
 
     @Override String title() {
         return null;
@@ -42,6 +49,7 @@ public final class MainActivity extends Screen {
     }
 
     @Override protected void onDestroy() {
+        timer.removeCallbacks(refreshPause);
         if (updater != null) updater.destroy();
         super.onDestroy();
     }
@@ -51,6 +59,9 @@ public final class MainActivity extends Screen {
         Prefs prefs = new Prefs(this);
         SmsStore store = new SmsStore(this);
         boolean read = store.canRead(), write = store.canWrite(), notif = NotifListener.connected() || listenerEnabled();
+        timer.removeCallbacks(refreshPause);
+        long left = prefs.pauseUntil() - System.currentTimeMillis();
+        if (left > 0) timer.postDelayed(refreshPause, left + 100);
         boolean contacts = store.canReadContacts();
         String appName = store.defaultSmsAppName();
 
@@ -74,7 +85,8 @@ public final class MainActivity extends Screen {
             bg = ui.warnSoft;
         } else if (!prefs.enabled()) {
             state = getString(R.string.state_paused);
-            detail = getString(R.string.state_paused_detail);
+            detail = left > 0 ? getString(R.string.resume_at, date("d MMM HH:mm", prefs.pauseUntil()))
+                    : getString(R.string.state_paused_detail);
             fg = ui.sub;
             bg = ui.line;
         } else {
@@ -148,7 +160,7 @@ public final class MainActivity extends Screen {
         msgs.addView(ui.row(getString(R.string.clean_title), getString(R.string.clean_row), null,
                 v -> startActivity(new Intent(this, CleanActivity.class))));
         msgs.addView(ui.divider());
-        msgs.addView(ui.row(getString(R.string.removed_title), getString(R.string.removed_row, Vault.KEEP_DAYS), null,
+        msgs.addView(ui.row(getString(R.string.removed_title), getString(R.string.removed_row, prefs.retention()), null,
                 v -> startActivity(new Intent(this, RemovedActivity.class))));
         msgs.addView(ui.divider());
         msgs.addView(ui.row(getString(R.string.rules_title), getString(R.string.rules_row), null,
@@ -156,6 +168,9 @@ public final class MainActivity extends Screen {
         msgs.addView(ui.divider());
         msgs.addView(ui.row(getString(R.string.activity_title), getString(R.string.activity_row), null,
                 v -> startActivity(new Intent(this, ActivityActivity.class))));
+        msgs.addView(ui.divider());
+        msgs.addView(ui.row(getString(R.string.lab), getString(R.string.lab_hint), null,
+                v -> startActivity(new Intent(this, RulesActivity.class).putExtra("lab", true))));
         content.addView(msgs);
 
         // ---- settings
@@ -189,6 +204,20 @@ public final class MainActivity extends Screen {
                     prefs.setSoundForReal(on);
                     if (on) explainSound(appName);
                 }));
+        set.addView(ui.divider());
+        set.addView(ui.row(getString(R.string.pause_timer), left > 0
+                ? getString(R.string.resume_at, date("d MMM HH:mm", prefs.pauseUntil())) : getString(R.string.pause_hint),
+                null, v -> choosePause(prefs)));
+        set.addView(ui.divider());
+        set.addView(ui.row(getString(R.string.sensitivity), Lang.level(this, prefs.sensitivity()), null,
+                v -> chooseSensitivity(prefs)));
+        set.addView(ui.divider());
+        set.addView(ui.row(getString(R.string.keep_period), getString(R.string.days_value, prefs.retention()),
+                null, v -> chooseRetention(prefs)));
+        set.addView(ui.divider());
+        set.addView(ui.row(getString(R.string.sim_settings), prefs.protectedSims().isEmpty()
+                ? getString(R.string.sim_all) : getString(R.string.sim_count, prefs.protectedSims().size()),
+                null, v -> chooseSims(prefs)));
         set.addView(ui.divider());
         set.addView(ui.row(getString(R.string.set_language), null, getString(prefs.lang().equals("fa") ? R.string.lang_fa
                 : prefs.lang().equals("en") ? R.string.lang_en : R.string.lang_phone), v -> chooseLanguage()));
@@ -239,6 +268,97 @@ public final class MainActivity extends Screen {
     /** Called before a rule is switched on: it applies to texts that arrive from now on. */
     private void fromNow() {
         Cleaner.startFromNow(getApplicationContext());
+    }
+
+    private void choosePause(Prefs prefs) {
+        String[] times = {getString(R.string.hour_one), getString(R.string.hours_four), getString(R.string.hours_day)};
+        new AlertDialog.Builder(this, ui.dialogTheme()).setTitle(R.string.pause_timer)
+                .setItems(times, (dialog, index) -> {
+                    int hours = new int[]{1, 4, 24}[index];
+                    prefs.pauseUntil(System.currentTimeMillis() + hours * 3600_000L);
+                    rebuild();
+                })
+                .setPositiveButton(R.string.resume_now, (d, w) -> {
+                    fromNow();
+                    prefs.setEnabled(true);
+                    rebuild();
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private void chooseSensitivity(Prefs prefs) {
+        String[] options = {getString(R.string.gentle_detail), getString(R.string.balanced_detail),
+                getString(R.string.strict_detail)};
+        new AlertDialog.Builder(this, ui.dialogTheme()).setTitle(R.string.sensitivity)
+                .setSingleChoiceItems(options, prefs.sensitivity(), (dialog, index) -> {
+                    if (index != prefs.sensitivity()) {
+                        fromNow();
+                        prefs.sensitivity(index);
+                        rebuild();
+                    }
+                    dialog.dismiss();
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private void chooseRetention(Prefs prefs) {
+        int[] days = {7, 14, 30};
+        String[] options = new String[days.length];
+        int current = 0;
+        for (int i = 0; i < days.length; i++) {
+            options[i] = getString(R.string.days_value, days[i]);
+            if (days[i] == prefs.retention()) current = i;
+        }
+        new AlertDialog.Builder(this, ui.dialogTheme()).setTitle(R.string.keep_period)
+                .setSingleChoiceItems(options, current, (dialog, index) -> {
+                    dialog.dismiss();
+                    int value = days[index];
+                    if (value == prefs.retention()) return;
+                    if (value > prefs.retention()) {
+                        prefs.setRetention(value);
+                        rebuild();
+                        return;
+                    }
+                    new AlertDialog.Builder(this, ui.dialogTheme()).setTitle(R.string.keep_period)
+                            .setMessage(getString(R.string.shorten_warning, value))
+                            .setPositiveButton(R.string.apply_choice, (d, w) -> {
+                                prefs.setRetention(value);
+                                android.content.Context app = getApplicationContext();
+                                new Thread(() -> {
+                                    Cleaner.maintenance(app);
+                                    onUi(this::rebuild);
+                                }, "hush-expire").start();
+                            }).setNegativeButton(R.string.cancel, null).show();
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private void chooseSims(Prefs prefs) {
+        android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            java.util.Set<Integer> ids = new SmsStore(app).subscriptions();
+            ids.addAll(prefs.protectedSims());
+            ids.add(-1);
+            onUi(() -> simDialog(prefs, new java.util.ArrayList<>(ids)));
+        }, "hush-sims").start();
+    }
+
+    private void simDialog(Prefs prefs, java.util.List<Integer> ids) {
+        java.util.Set<Integer> excluded = prefs.protectedSims();
+        boolean[] checked = new boolean[ids.size()];
+        String[] labels = new String[ids.size()];
+        for (int i = 0; i < ids.size(); i++) {
+            labels[i] = Lang.sim(this, ids.get(i));
+            checked[i] = excluded.contains(ids.get(i));
+        }
+        new AlertDialog.Builder(this, ui.dialogTheme()).setTitle(R.string.sim_select)
+                .setMultiChoiceItems(labels, checked, (dialog, i, selected) -> {
+                    if (selected) excluded.add(ids.get(i));
+                    else excluded.remove(ids.get(i));
+                }).setPositiveButton(R.string.apply_choice, (dialog, which) -> {
+                    if (!excluded.equals(prefs.protectedSims())) {
+                        fromNow();
+                        prefs.protectSims(excluded);
+                        rebuild();
+                    }
+                }).setNegativeButton(R.string.cancel, null).show();
     }
 
     private void chooseLanguage() {

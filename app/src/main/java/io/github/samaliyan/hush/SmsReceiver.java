@@ -30,10 +30,12 @@ public final class SmsReceiver extends BroadcastReceiver {
         for (SmsMessage p : parts) if (p != null && p.getDisplayMessageBody() != null) b.append(p.getDisplayMessageBody());
         final String body = b.toString();
 
+        final int sub = intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX",
+                intent.getIntExtra("subscription", -1));
         final PendingResult pending = goAsync();
         new Thread(() -> {
             try {
-                handle(c, sender, body);
+                handle(c, sender, body, sub);
             } catch (Throwable ignored) {
                 // never crash on a message
             } finally {
@@ -43,20 +45,22 @@ public final class SmsReceiver extends BroadcastReceiver {
         }, "hush-sms").start();
     }
 
-    private static void handle(Context c, String sender, String body) throws InterruptedException {
+    private static void handle(Context c, String sender, String body, int sub) throws InterruptedException {
         Prefs prefs = new Prefs(c);
         Vault vault = Vault.get(c);
         SmsStore store = new SmsStore(c);
         Context t = Lang.wrap(c);
         String from = sender == null ? t.getString(R.string.unknown_sender) : Lang.sender(t, sender);
+        String sim = Lang.sim(t, sub) + "\n";
+        boolean excluded = prefs.protectedSims().contains(sub);
         SmsStore.Contact contact = store.contact(sender);
         Rules.Verdict v = prefs.rules().check(sender, body, contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED);
         boolean unsure = v.remove && Cleaner.contactProtects(contact, v, sender);
-        if (!prefs.enabled() || !v.remove || unsure) {
+        if (!prefs.enabled() || excluded || !v.remove || unsure) {
             String why = !v.remove ? t.getString(Lang.reason(v.reason))
-                    : unsure ? t.getString(R.string.why_no_contacts) : t.getString(R.string.why_paused);
+                    : excluded ? t.getString(R.string.sim_kept) : unsure ? t.getString(R.string.why_no_contacts) : t.getString(R.string.why_paused);
             boolean fraud = v.reason == Rules.Reason.SUSPICIOUS;
-            vault.log(t.getString(R.string.log_kept, from), keptText(t, v.reason, body) + "\n" + t.getString(R.string.log_why, why), fraud);
+            vault.log(t.getString(R.string.log_kept, from), sim + keptText(t, v.reason, body) + "\n" + t.getString(R.string.log_why, why), fraud);
             if (fraud) Notices.suspicious(c, from);
             if (prefs.soundForReal()) Alert.play(c);
             return;
@@ -69,7 +73,7 @@ public final class SmsReceiver extends BroadcastReceiver {
             if (prefs.soundForReal()) Alert.play(c);
             return;
         }
-        vault.log(t.getString(R.string.log_ad, from), snippet(body) + "\n" + t.getString(R.string.log_why, t.getString(Lang.reason(v.reason))), false);
+        vault.log(t.getString(R.string.log_ad, from), sim + snippet(body) + "\n" + t.getString(R.string.log_why, t.getString(Lang.reason(v.reason))), false);
         // Its notification is taken away by the pass that really removes it, never before.
         String want = Rules.normalizeText(body);
         long start = System.currentTimeMillis(), end = start + WAIT_MS;

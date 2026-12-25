@@ -14,7 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Copies of the removed texts (last {@link Vault#KEEP_DAYS} days). One, or a whole clean-up, can be put back. */
+/** Copies of the removed texts. One, or a whole clean-up, can be put back. */
 public final class RemovedActivity extends Screen {
     private static final int PAGE = 100;
     /** Copies (their ids) and clean-ups (their negative numbers) being restored now, by any screen. */
@@ -50,13 +50,13 @@ public final class RemovedActivity extends Screen {
         Vault vault = Vault.get(this);
         List<Vault.Item> items = vault.list(shown);
         int total = vault.countSince(0);
-        TextView intro = ui.text(getString(R.string.removed_intro, Vault.KEEP_DAYS, new SmsStore(this).defaultSmsAppName()), 14, ui.sub, Ui.REGULAR);
+        TextView intro = ui.text(getString(R.string.removed_intro, new Prefs(this).retention(), new SmsStore(this).defaultSmsAppName()), 14, ui.sub, Ui.REGULAR);
         intro.setPadding(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(4));
         content.addView(intro);
 
         if (items.isEmpty()) {
             LinearLayout c = ui.card();
-            c.addView(ui.text(getString(R.string.removed_none, Vault.KEEP_DAYS), 16, ui.text, Ui.REGULAR));
+            c.addView(ui.text(getString(R.string.removed_none, new Prefs(this).retention()), 16, ui.text, Ui.REGULAR));
             content.addView(c, ui.matchWrap(10));
             return;
         }
@@ -124,7 +124,7 @@ public final class RemovedActivity extends Screen {
         from.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
         from.setTextAlignment(android.view.View.TEXT_ALIGNMENT_VIEW_START);
         texts.addView(from);
-        texts.addView(ui.text(getString(R.string.received, when(i.date)) + "  ·  " + Lang.reason(this, i.reason), 12, ui.sub, Ui.REGULAR));
+        texts.addView(ui.text(getString(R.string.received, when(i.date)) + "  ·  " + Lang.sim(this, i.sub) + "  ·  " + Lang.reason(this, i.reason), 12, ui.sub, Ui.REGULAR));
         top.addView(texts, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         boolean busy = busy(i.id);
         TextView restore = ui.softButton(getString(busy ? R.string.restoring : R.string.restore), v -> askRestore(i));

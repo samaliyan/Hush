@@ -22,7 +22,13 @@ Login codes, bank texts, notices about your orders, bills and appointments, text
 are kept, also with an unsubscribe code. No filter is perfect: a notice with an unsubscribe code and no word that Hush
 knows can still be removed.
 Only texts that arrive after setup are removed automatically; older ones only through "Clean up old texts".
-Removed texts are copied into the app for 7 days and can be restored. The app is in English and Persian.
+Removed texts can be restored for 7, 14 or 30 days (7 by default).
+The detection lab previews the rules without touching your inbox. Balanced keeps the 1.7 defaults.
+Gentle requires more evidence. Strict also catches offers with links from non-mobile senders when smart detection is on.
+Timed pauses last 1, 4 or 24 hours. Messages dated during the pause stay in the inbox.
+SIM protection excludes selected Android subscription IDs from automatic removal. The list comes from SMS records,
+not slot numbers. If you replace a SIM or Android assigns a new ID, check your selections again.
+Manual cleanup remains available for excluded SIMs. Activity can be filtered by period and warnings. The app is in English and Persian.
 
 ## Build
 

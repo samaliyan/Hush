@@ -131,7 +131,10 @@ final class Cleaner {
         Vault vault = Vault.get(c);
         Map<String, SmsStore.Contact> contacts = new java.util.HashMap<>();
         List<Found> out = new ArrayList<>();
+        long resumeAt = prefs.pauseUntil();
+        java.util.Set<Integer> protectedSims = prefs.protectedSims();
         for (SmsStore.Msg m : msgs) {
+            if (remember && (m.date < resumeAt || protectedSims.contains(m.sub))) continue;
             if (remember && !prefs.enabled()) break;
             String seen = m.id + "|" + m.date + "|" + (m.body == null ? 0 : m.body.hashCode());
             if (remember) {
@@ -297,7 +300,7 @@ final class Cleaner {
                 vault.delete(copy);
                 break;
             }
-            switch (store.delete(f.msg, () -> since == 0 || (prefs.enabled() && prefs.activeSince() == since))) {
+            switch (store.delete(f.msg, () -> since == 0 || (prefs.enabled() && prefs.activeSince() == since && prefs.accepts(f.msg)))) {
                 case REMOVED:
                     if (previous >= 0) vault.delete(previous);
                     r.bodies.add(f.msg.body);

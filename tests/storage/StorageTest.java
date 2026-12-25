@@ -121,6 +121,46 @@ public final class StorageTest {
         legacy.execSQL("INSERT INTO removed VALUES(1,100,'1000','old',0)");
         v.onUpgrade(legacy,3,4);
         check(count(legacy,"removed WHERE was_read=1 AND seen=1 AND sub=-1 AND sent IS NULL")==1, "schema upgrade");
+        // The large-inbox fixture uses synthetic future dates. Isolate time-boundary cases.
+        c.inbox.execSQL("DELETE FROM sms");
+        long start = System.currentTimeMillis();
+        prefs.pauseUntil(start + 3600000);
+        Prefs reopened = new Prefs(c);
+        check(!reopened.enabledAt(start) && reopened.enabledAt(start + 3600000), "timer survives reopen");
+        check(Cleaner.autoPass(c,1).removed == 0, "paused pass");
+        prefs.pauseUntil(start - 200);
+        prefs.setActive(start - 5000, store.maxId());
+        send(c,start-500,ad);
+        send(c,start+1,ad);
+        check(Cleaner.autoPass(c,1).removed==1 && count(c.inbox,"sms WHERE date="+(start-500))==1, "resume protects pause interval");
+        prefs.setEnabled(false);
+        check(!prefs.enabledAt(Long.MAX_VALUE) && prefs.pauseUntil()==0, "manual pause has no expiry");
+        prefs.setEnabled(true);
+        prefs.setActive(start+2,store.maxId());
+        send(c,start+3,ad);
+        send(c,start+4,ad);
+        c.inbox.execSQL("UPDATE sms SET sub_id=5 WHERE date=?",start+4);
+        prefs.protectSims(java.util.Set.of(2));
+        check(store.subscriptions().containsAll(java.util.Set.of(2,5)), "both subscriptions");
+        check(Cleaner.autoPass(c,1).removed==1 && count(c.inbox,"sms WHERE date="+(start+3))==1, "exclude one SIM");
+        check(!new Prefs(c).accepts(store.newest(1).get(0)), "SIM choice persists");
+        check(Cleaner.find(c, start+3, 10).size()==1, "manual preview includes excluded SIM");
+        prefs.sensitivity(Rules.GENTLE);
+        check(!reopened.rules().check("30001234","sale",false).remove, "sensitivity persists");
+        check(prefs.retention()==7, "default retention");
+        long oldId = v.latestCopy();
+        db.execSQL("UPDATE removed SET removed_at=? WHERE _id=?",start-10*86400000L,oldId);
+        prefs.setRetention(14);
+        v.purge();
+        check(v.contains(oldId), "keep 10 days with 14-day period");
+        prefs.setRetention(7);
+        v.purge();
+        check(!v.contains(oldId), "expire after shortening");
+        prefs.setRetention(30);
+        check(reopened.retention()==30, "extended retention persists");
+        v.log("old event", "", false);
+        db.execSQL("UPDATE activity SET time=? WHERE title='old event'", start-31*86400000L);
+        check(v.events().stream().noneMatch(e -> e.title.equals("old event")), "activity age limit");
         System.out.println("StorageTest: "+cases+" passed");
     }
 }

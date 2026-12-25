@@ -20,8 +20,42 @@ final class Prefs {
     // ------------------------------------------------------------------ switches
 
     /** Removing is on (the main switch). */
-    boolean enabled() { return p.getBoolean("enabled", true); }
-    void setEnabled(boolean v) { p.edit().putBoolean("enabled", v).apply(); }
+    boolean enabled() { return enabledAt(System.currentTimeMillis()); }
+    boolean enabledAt(long now) { return p.getBoolean("enabled", true) && now >= pauseUntil(); }
+    void setEnabled(boolean v) { p.edit().putBoolean("enabled", v).remove("pause_until").apply(); }
+
+    long pauseUntil() { return p.getLong("pause_until", 0); }
+    void pauseUntil(long until) {
+        p.edit().putLong("pause_until", until).putBoolean("enabled", true).remove("scan_before").apply();
+    }
+
+    int retention() { return (int) p.getLong("retention_days", 7); }
+    void setRetention(int days) {
+        if (days != 7 && days != 14 && days != 30) throw new IllegalArgumentException();
+        p.edit().putLong("retention_days", days).apply();
+    }
+
+    int sensitivity() { return (int) p.getLong("sensitivity", Rules.BALANCED); }
+    void sensitivity(int level) {
+        if (level < Rules.GENTLE || level > Rules.STRICT) throw new IllegalArgumentException();
+        p.edit().putLong("sensitivity", level).apply();
+    }
+
+    java.util.Set<Integer> protectedSims() {
+        java.util.Set<Integer> ids = new java.util.TreeSet<>();
+        for (String id : lines("protected_sims")) ids.add(Integer.parseInt(id));
+        return ids;
+    }
+
+    void protectSims(java.util.Set<Integer> ids) {
+        List<String> values = new ArrayList<>();
+        for (int id : ids) values.add(Integer.toString(id));
+        setLines("protected_sims", values);
+    }
+
+    boolean accepts(SmsStore.Msg m) {
+        return m.date >= pauseUntil() && !protectedSims().contains(m.sub);
+    }
 
     /** The "advertising lines" rule (1000…, 2000…, 3000…, 5000…). */
     boolean adLines() { return p.getBoolean("ad_lines", true); }
@@ -61,7 +95,11 @@ final class Prefs {
     }
 
     Rules rules() {
-        return new Rules(allowNumbers(), blockNumbers(), allowWords(), blockWords(), adLines(), smart());
+        return rules(sensitivity());
+    }
+
+    Rules rules(int level) {
+        return new Rules(allowNumbers(), blockNumbers(), allowWords(), blockWords(), adLines(), smart(), level);
     }
 
     private List<String> lines(String key) {

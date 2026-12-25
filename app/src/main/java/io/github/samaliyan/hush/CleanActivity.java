@@ -155,7 +155,7 @@ public final class CleanActivity extends Screen {
         int all = st.found.size();
         LinearLayout head = ui.card();
         head.addView(ui.text(getResources().getQuantityString(R.plurals.clean_found, all, all), 17, ui.text, Ui.MEDIUM));
-        TextView hint = ui.text(getString(R.string.clean_hint, Vault.KEEP_DAYS), 14, ui.sub, Ui.REGULAR);
+        TextView hint = ui.text(getString(R.string.clean_hint, new Prefs(this).retention()), 14, ui.sub, Ui.REGULAR);
         hint.setPadding(0, ui.dp(6), 0, 0);
         head.addView(hint);
         goButton = ui.button("", v -> confirm());
@@ -214,7 +214,7 @@ public final class CleanActivity extends Screen {
         from.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
         from.setTextAlignment(android.view.View.TEXT_ALIGNMENT_VIEW_START);
         texts.addView(from);
-        texts.addView(ui.text(when(f.msg.date) + "  ·  " + getString(Lang.reason(f.verdict.reason)), 12, ui.sub, Ui.REGULAR));
+        texts.addView(ui.text(when(f.msg.date) + "  ·  " + Lang.sim(this, f.msg.sub) + "  ·  " + getString(Lang.reason(f.verdict.reason)), 12, ui.sub, Ui.REGULAR));
         top.addView(texts, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         c.addView(top);
         TextView body = ui.messageText(f.msg.body, 14, ui.text, 4);
@@ -248,7 +248,7 @@ public final class CleanActivity extends Screen {
         int hidden = all.size() - seen.size();
         AlertDialog.Builder b = new AlertDialog.Builder(this, ui.dialogTheme())
                 .setTitle(getResources().getQuantityString(R.plurals.remove_n_ask, all.size(), all.size()))
-                .setMessage(getString(R.string.remove_ask_text, Vault.KEEP_DAYS)
+                .setMessage(getString(R.string.remove_ask_text, new Prefs(this).retention())
                         + (hidden > 0 ? "\n\n" + getResources().getQuantityString(R.plurals.remove_unseen, hidden, hidden) : ""))
                 .setPositiveButton(R.string.remove, (d, w) -> remove(all))
                 .setNegativeButton(R.string.cancel, null);

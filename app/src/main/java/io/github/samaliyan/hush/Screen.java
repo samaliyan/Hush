@@ -102,7 +102,7 @@ abstract class Screen extends Activity {
                 && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
     }
 
-    private String date(String pattern, long t) {
+    String date(String pattern, long t) {
         android.icu.util.ULocale l = Lang.persian(this) ? new android.icu.util.ULocale("fa_IR@calendar=persian") : android.icu.util.ULocale.ENGLISH;
         return new android.icu.text.SimpleDateFormat(pattern, l).format(new java.util.Date(t));
     }

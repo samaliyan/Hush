@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8
+
+- Try a sender and message in the detection lab. Compare the verdicts and see which signals were present.
+- Choose Gentle, Balanced (the previous default), or Strict sensitivity.
+- Keep removed texts for 7, 14 or 30 days. Shortening the period requires confirmation.
+- Pause automatic removal for 1, 4 or 24 hours, or resume early.
+- Filter activity by time or warnings and review exact timestamps.
+- Identify SIMs by Android subscription ID and exclude selected SIMs from automatic removal without extra permissions.
+
 ## 1.7
 
 - Keep Persian order confirmations and scheduled visits even when they mention promotions or include emojis.

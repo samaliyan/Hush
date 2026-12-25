@@ -316,6 +316,66 @@ grep -qF "Hush is not removing texts" "$OUT/notifications2.txt" && log "ok: Hush
 grep -qF "Sale without permission" "$OUT/notifications2.txt" && log "ok: the text that stays keeps its notification" || log "(notification of the text not seen)"
 adb shell appops set $PKG WRITE_SMS allow
 
+# 11a. Version 1.8: explore changes without sending the sample or deleting old copies.
+open_app; scroll_top
+scroll_to "Detection lab"
+tap "Detection lab"
+N_BEFORE=$(rows)
+tap "Sender (number or name)"
+adb shell input text "30001234"; back
+tap "Text"
+adb shell input text "sale"; back
+shot 18a_lab
+expect "Removed  ·  Advertising from a bulk line"
+expect "level comparison" "Gentle.*Kept"
+tap "Clear sample"
+expect "Text"
+[ "$(rows)" = "$N_BEFORE" ] || fail "preview changed inbox"
+back
+scroll_top
+scroll_to "Activity"
+tap "Activity"
+tap "Filter activity"
+tap "Warnings and errors"
+expect "Warnings and errors"
+shot 18b_filtered
+back
+scroll_top
+scroll_to "Pause temporarily"
+tap "Pause temporarily"
+tap "1 hour"
+scroll_top
+expect "Paused"
+send 30002222 "Sale during timer"
+expect_kept "Sale during timer"
+scroll_to "Pause temporarily"
+tap "Pause temporarily"
+tap "Resume now"
+expect_kept "Sale during timer"
+scroll_to "Detection sensitivity"
+tap "Detection sensitivity"
+tap "Gentle" "^Gentle"
+expect "Gentle"
+send 30003333 "sale"
+expect_kept "sale"
+tap "Detection sensitivity"
+tap "Balanced" "^Balanced"
+expect "Balanced"
+scroll_to "Keep removed texts"
+tap "Keep removed texts"
+tap "14 days"
+expect "14 days"
+tap "Keep removed texts"
+tap "7 days"
+expect "Apply"
+tap "Cancel"
+expect "14 days"
+scroll_to "SIM protection"
+tap "SIM protection"
+wait_for "Unknown SIM" "" 10
+shot 18c_sim
+tap "Cancel"
+
 # 12. Persian screens, right to left
 open_app; scroll_top
 scroll_to "Language"

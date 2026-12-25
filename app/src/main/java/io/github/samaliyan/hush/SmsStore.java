@@ -189,6 +189,18 @@ final class SmsStore {
         }
     }
 
+    /** Android subscription IDs are not slot numbers. Use only data readable with existing SMS access. */
+    java.util.Set<Integer> subscriptions() {
+        java.util.Set<Integer> ids = new java.util.TreeSet<>();
+        if (!canRead()) return ids;
+        try (Cursor c = ctx.getContentResolver().query(INBOX, new String[]{"sub_id"}, null, null, null)) {
+            if (c != null) while (c.moveToNext()) ids.add(c.isNull(0) ? -1 : c.getInt(0));
+        } catch (RuntimeException unavailable) {
+            // Previously protected IDs are still available through Prefs.
+        }
+        return ids;
+    }
+
     boolean confirmedAbsent(long date) {
         if (!canRead()) return false;
         try (Cursor c = ctx.getContentResolver().query(INBOX, new String[]{"_id"}, "date=?",

@@ -27,9 +27,18 @@ final class Lang {
         return persian(c) ? "\u2066" + s + "\u2069" : s;
     }
 
+    static String sim(Context c, int sub) {
+        return sub < 0 ? c.getString(R.string.sim_unknown) : c.getString(R.string.sim_id, sub);
+    }
+
+    static String level(Context c, int level) {
+        return c.getString(level == Rules.GENTLE ? R.string.gentle : level == Rules.STRICT ? R.string.strict : R.string.balanced);
+    }
+
     static int reason(Rules.Reason r) {
         switch (r) {
             case ALLOWED_SENDER: return R.string.why_allowed_sender;
+            case CAUTIOUS: return R.string.cautious;
             case CONTACT: return R.string.why_contact;
             case ALLOWED_WORD: return R.string.why_allowed_word;
             case BLOCKED_SENDER: return R.string.why_blocked_sender;

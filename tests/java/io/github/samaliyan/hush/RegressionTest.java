@@ -38,6 +38,23 @@ public final class RegressionTest {
         check(!MessageIdentity.hiddenCandidate("30007777", 50, "Messages", body, 50), "visible mismatch");
         check(!MessageIdentity.hiddenCandidate("30007777", 50, "Messages", hidden, 51), "other redacted time");
         check(MessageIdentity.hiddenCandidate("30007777", 50, "پیام‌ها", "محتوای اعلان حساس پنهان شده است", 50), "Persian redaction");
+        Rules gentle = new Rules(none, none, none, none, true, true, Rules.GENTLE);
+        Rules strict = new Rules(none, none, none, none, true, true, Rules.STRICT);
+        String offer = "sale https://example.com";
+        check(!gentle.check("30001234", "sale", false).remove, "gentle single word");
+        check(gentle.check("30001234", offer, false).remove, "gentle with link");
+        check(!rules.check("Shop", offer, false).remove, "balanced unchanged");
+        check(strict.check("Shop", offer, false).remove, "strict offer");
+        check(!strict.check("+989121234567", offer, false).remove, "personal mobile");
+        check(!strict.check("Shop", offer, true).remove, "contact");
+        check(!new Rules(none, none, none, none, true, false, Rules.STRICT).check("Shop", offer, false).remove, "smart off");
+        check(new Rules(none, List.of("Shop"), none, none, true, true, Rules.GENTLE)
+                .check("Shop", "hello", false).remove, "explicit block");
+        check(Rules.hasLink(offer) && Rules.unsubscribeSignal("3000", "حراج لغو۱۱"), "preview signals");
+        for (Rules level : List.of(gentle, rules, strict)) {
+            check(!level.check("30001234", "کد ورود شما ۱۲۳۴۵۶ است لغو11", false).remove, "protected OTP");
+            check(!level.check("Shop", "سفارش شما با تخفیف ثبت شد https://example.com", false).remove, "protected order");
+        }
         System.out.println("RegressionTest: " + cases + " passed");
     }
 }

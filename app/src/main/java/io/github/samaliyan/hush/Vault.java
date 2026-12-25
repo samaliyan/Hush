@@ -10,12 +10,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Copies of the removed messages, kept for {@link #KEEP_DAYS} days so a wrong removal can be undone.
+ * Copies of the removed messages, kept for the chosen period so a wrong removal can be undone.
  * Stored only inside the app (no internet permission is used for them).
  */
 final class Vault extends SQLiteOpenHelper {
     static final int KEEP_DAYS = 7;
-    private static final long KEEP_MS = KEEP_DAYS * 24L * 3600_000L;
+    private final Prefs settings;
 
     static final class Item {
         long id;
@@ -33,6 +33,7 @@ final class Vault extends SQLiteOpenHelper {
 
     private Vault(Context c) {
         super(c, "vault.db", null, 4);
+        settings = new Prefs(c);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
@@ -98,6 +99,7 @@ final class Vault extends SQLiteOpenHelper {
 
     List<Event> events() {
         List<Event> out = new ArrayList<>();
+        long cutoff = System.currentTimeMillis() - 30 * 86_400_000L;
         try (Cursor c = getReadableDatabase().query("activity", new String[]{"time", "title", "detail", "problem"},
                 null, null, null, null, "_id DESC", String.valueOf(ACTIVITY_MAX))) {
             while (c.moveToNext()) {
@@ -106,7 +108,7 @@ final class Vault extends SQLiteOpenHelper {
                 e.title = c.getString(1);
                 e.detail = c.getString(2);
                 e.problem = c.getInt(3) != 0;
-                out.add(e);
+                if (e.time >= cutoff) out.add(e);
             }
         }
         return out;
@@ -259,11 +261,11 @@ final class Vault extends SQLiteOpenHelper {
         getWritableDatabase().delete("removed", "_id <= ?", new String[]{Long.toString(through)});
     }
 
-    /** Deletes copies older than {@link #KEEP_DAYS} days and activity entries older than 30 days. */
+    /** Deletes expired copies and activity entries older than 30 days. */
     void purge() {
         long now = System.currentTimeMillis();
         SQLiteDatabase db = getWritableDatabase();
-        db.delete("removed", "removed_at < ?", new String[]{Long.toString(now - KEEP_MS)});
+        db.delete("removed", "removed_at < ?", new String[]{Long.toString(now - settings.retention() * 86_400_000L)});
         db.delete("activity", "time < ?", new String[]{Long.toString(now - 30 * 24L * 3600_000L)});
     }
 }

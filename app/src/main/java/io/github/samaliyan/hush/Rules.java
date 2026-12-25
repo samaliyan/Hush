@@ -43,6 +43,7 @@ final class Rules {
         BLOCKED_WORD("Contains a blocked word"),
         AD_LINE("Advertising from a bulk line"),
         AD_CONTENT("Reads like advertising (offers, links)"),
+        CAUTIOUS("Insufficient evidence at this sensitivity"),
         NONE("No rule matched");
 
         final String label;
@@ -160,6 +161,15 @@ final class Rules {
     /** @param smart the "smart detection" rule (advertising recognised by its wording, see {@link #adScore}) is on */
     Rules(List<String> allowNumbers, List<String> blockNumbers, List<String> allowWords, List<String> blockWords, boolean adLines,
           boolean smart) {
+        this(allowNumbers, blockNumbers, allowWords, blockWords, adLines, smart, BALANCED);
+    }
+
+    static final int GENTLE = 0, BALANCED = 1, STRICT = 2;
+    private final int sensitivity;
+
+    Rules(List<String> allowNumbers, List<String> blockNumbers, List<String> allowWords, List<String> blockWords,
+          boolean adLines, boolean smart, int sensitivity) {
+        this.sensitivity = sensitivity;
         this.smart = smart;
         this.allowNumbers = normNumbers(allowNumbers);
         this.blockNumbers = normNumbers(blockNumbers);
@@ -194,14 +204,34 @@ final class Rules {
         boolean bulk = adLines && isAdLine(num);
         if (unsubscribe || bulk) {
             if (CONFIRMATION.matcher(text).find() || isService(text, promo)) return keep(Reason.SERVICE);
+            if (sensitivity == GENTLE && !pushes(text) && promo < 2
+                    && !(promo > 0 && (unsubscribe || LINK.matcher(text).find()))) {
+                return unsubscribe || hasAdSign(text, promo) ? keep(Reason.CAUTIOUS) : keep(Reason.NONE);
+            }
             if (unsubscribe) return remove(Reason.UNSUBSCRIBE_CODE);
             if (hasAdSign(text, promo)) return remove(Reason.AD_LINE);
         }
         if (smart && looksLikeAd(num, text)) {
             if (CONFIRMATION.matcher(text).find()) return keep(Reason.SERVICE);
+            if (sensitivity == GENTLE && adScore(text) < 8) return keep(Reason.CAUTIOUS);
+            return remove(Reason.AD_CONTENT);
+        }
+        // Strict expands only smart detection for commercial senders, never personal mobile numbers.
+        if (smart && sensitivity == STRICT && !isMobile(num) && (!num.isEmpty() || !name.isEmpty())
+                && promo >= 1 && LINK.matcher(text).find()
+                && !CODE.matcher(text).find() && !WEAK_CODE.matcher(text).find() && !WEAK_BANK.matcher(text).find()
+                && !TRANSACTION.matcher(text).find() && !ABOUT_YOU.matcher(text).find()
+                && !NOTICE.matcher(text).find() && !CONFIRMATION.matcher(text).find()) {
             return remove(Reason.AD_CONTENT);
         }
         return keep(Reason.NONE);
+    }
+
+    static boolean hasLink(String text) { return LINK.matcher(normalizeText(text)).find(); }
+
+    static boolean unsubscribeSignal(String sender, String body) {
+        String text = normalizeText(body);
+        return hasUnsubscribe(normalizeNumber(sender), text, normalizeLines(body), promoWords(text));
     }
 
     // ------------------------------------------------------------------ codes, bank texts, service texts

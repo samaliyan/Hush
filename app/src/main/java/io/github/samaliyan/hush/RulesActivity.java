@@ -14,7 +14,7 @@ public final class RulesActivity extends Screen {
     private String testSender = "", testBody = "";
 
     @Override String title() {
-        return getString(R.string.rules_title);
+        return getString(getIntent().getBooleanExtra("lab", false) ? R.string.lab : R.string.rules_title);
     }
 
     private interface Getter {
@@ -27,18 +27,21 @@ public final class RulesActivity extends Screen {
 
     @Override void build() {
         Prefs prefs = new Prefs(this);
-        TextView intro = ui.text(getString(R.string.rules_intro), 14, ui.sub, Ui.REGULAR);
-        intro.setPadding(ui.dp(6), ui.dp(4), ui.dp(6), 0);
-        content.addView(intro);
+        if (!getIntent().getBooleanExtra("lab", false)) {
+            TextView intro = ui.text(getString(R.string.rules_intro), 14, ui.sub, Ui.REGULAR);
+            intro.setPadding(ui.dp(6), ui.dp(4), ui.dp(6), 0);
+            content.addView(intro);
 
-        list(prefs, getString(R.string.block_senders), getString(R.string.block_senders_hint), true,
-                Prefs::blockNumbers, Prefs::setBlockNumbers);
-        list(prefs, getString(R.string.block_words), getString(R.string.block_words_hint), false,
-                Prefs::blockWords, Prefs::setBlockWords);
-        list(prefs, getString(R.string.allow_senders), getString(R.string.allow_senders_hint), true,
-                Prefs::allowNumbers, Prefs::setAllowNumbers);
-        list(prefs, getString(R.string.allow_words), getString(R.string.allow_words_hint), false,
-                Prefs::allowWords, Prefs::setAllowWords);
+            list(prefs, getString(R.string.block_senders), getString(R.string.block_senders_hint), true,
+                    Prefs::blockNumbers, Prefs::setBlockNumbers);
+            list(prefs, getString(R.string.block_words), getString(R.string.block_words_hint), false,
+                    Prefs::blockWords, Prefs::setBlockWords);
+            list(prefs, getString(R.string.allow_senders), getString(R.string.allow_senders_hint), true,
+                    Prefs::allowNumbers, Prefs::setAllowNumbers);
+            list(prefs, getString(R.string.allow_words), getString(R.string.allow_words_hint), false,
+                    Prefs::allowWords, Prefs::setAllowWords);
+
+        }
 
         // ---- try a text
         content.addView(ui.section(getString(R.string.try_text)));
@@ -50,16 +53,41 @@ public final class RulesActivity extends Screen {
         t.addView(body, ui.matchWrap(8));
         TextView answer = ui.text("", 15, ui.text, Ui.MEDIUM);
         answer.setPadding(ui.dp(4), ui.dp(12), 0, 0);
+        TextView signals = ui.text("", 14, ui.sub, Ui.REGULAR);
+        TextView compare = ui.text("", 14, ui.text, Ui.REGULAR);
         Runnable check = () -> {
             testSender = sender.getText().toString();
             testBody = body.getText().toString();
             if (testSender.trim().isEmpty() && testBody.trim().isEmpty()) {
                 answer.setText("");
+                signals.setText("");
+                compare.setText("");
                 return;
             }
-            Rules.Verdict v = new Prefs(this).rules().check(testSender, testBody, new SmsStore(this).contact(testSender) == SmsStore.Contact.YES);
-            answer.setTextColor(v.remove ? ui.danger : ui.good);
-            answer.setText(getString(v.remove ? R.string.verdict_removed : R.string.verdict_kept) + "  ·  " + getString(Lang.reason(v.reason)));
+            SmsStore.Contact contact = new SmsStore(this).contact(testSender);
+            StringBuilder levels = new StringBuilder();
+            for (int level = Rules.GENTLE; level <= Rules.STRICT; level++) {
+                Rules.Verdict v = prefs.rules(level).check(testSender, testBody, contact == SmsStore.Contact.YES);
+                boolean protectedContact = v.remove && Cleaner.contactProtects(contact, v, testSender);
+                boolean remove = v.remove && !protectedContact;
+                String verdict = getString(remove ? R.string.verdict_removed : R.string.verdict_kept);
+                if (level == prefs.sensitivity()) {
+                    answer.setTextColor(remove ? ui.danger : ui.good);
+                    String reason = getString(protectedContact ? R.string.why_no_contacts : Lang.reason(v.reason));
+                    answer.setText(getString(R.string.preview_verdict, verdict, reason));
+                }
+                if (levels.length() > 0) levels.append('\n');
+                levels.append(getString(R.string.preview_level, Lang.level(this, level), verdict));
+            }
+            compare.setText(levels);
+            String text = Rules.normalizeText(testBody);
+            java.util.List<String> clues = new java.util.ArrayList<>();
+            clues.add(getString(R.string.promo_count, Rules.promoWords(text)));
+            if (Rules.isAdLine(Rules.normalizeNumber(testSender))) clues.add(getString(R.string.signal_bulk));
+            if (Rules.unsubscribeSignal(testSender, testBody)) clues.add(getString(R.string.signal_unsub));
+            if (Rules.hasLink(testBody)) clues.add(getString(R.string.signal_link));
+            if (Rules.emojis(text) > 0) clues.add(getString(R.string.signal_emoji));
+            signals.setText(android.text.TextUtils.join("  ·  ", clues));
         };
         android.text.TextWatcher w = new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {
@@ -76,6 +104,14 @@ public final class RulesActivity extends Screen {
         body.addTextChangedListener(w);
         check.run();
         t.addView(answer);
+        t.addView(signals, ui.matchWrap(8));
+        t.addView(compare, ui.matchWrap(12));
+        t.addView(ui.text(getString(R.string.preview_note), 13, ui.sub, Ui.REGULAR), ui.matchWrap(10));
+        t.addView(ui.softButton(getString(R.string.reset_sample), v -> {
+            sender.setText("");
+            body.setText("");
+            sender.requestFocus();
+        }), ui.matchWrap(8));
         content.addView(t);
     }
 
