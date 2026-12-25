@@ -32,6 +32,11 @@ public final class RegressionTest {
         check(!MessageIdentity.sameSender("", ""), "empty titles");
         check(!MessageIdentity.fingerprint("abc", "Aa").equals(MessageIdentity.fingerprint("abc", "BB")), "String hash collision");
         check(!MessageIdentity.fingerprint("ab", "c").equals(MessageIdentity.fingerprint("a", "bc")), "field boundary");
+        String hidden = "Sensitive notification content hidden";
+        check(MessageIdentity.hiddenCandidate("30007777", 50, "Messages", hidden, 50), "redacted text");
+        check(!MessageIdentity.hiddenCandidate("30007777", 50, "30007778", hidden, 50), "other redacted sender");
+        check(!MessageIdentity.hiddenCandidate("30007777", 50, "Messages", body, 50), "visible mismatch");
+        check(!MessageIdentity.hiddenCandidate("30007777", 50, "Messages", hidden, 51), "other redacted time");
         System.out.println("RegressionTest: " + cases + " passed");
     }
 }

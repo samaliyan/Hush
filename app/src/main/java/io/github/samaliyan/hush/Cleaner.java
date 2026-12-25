@@ -352,6 +352,20 @@ final class Cleaner {
         }
     }
 
+    static boolean hiddenRemoved(Context c, CharSequence title, CharSequence text, long when) {
+        if (when <= 0 || text == null) return false;
+        int matches = 0;
+        synchronized (RECENT) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            for (Recent recent : RECENT) {
+                if (now - recent.at <= RECENT_MS && MessageIdentity.hiddenCandidate(recent.msg.sender,
+                        recent.msg.date, title == null ? null : title.toString(), text.toString(), when)) matches++;
+            }
+        }
+        // Only on the listener worker. A retained text sharing this timestamp vetoes cancellation.
+        return matches == 1 && new SmsStore(c).confirmedAbsent(when);
+    }
+
     static boolean wasRemoved(CharSequence sender, CharSequence text, long when) {
         if (sender == null) return false;
         synchronized (RECENT) {

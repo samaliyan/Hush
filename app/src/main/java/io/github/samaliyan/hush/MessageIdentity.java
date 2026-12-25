@@ -31,6 +31,15 @@ final class MessageIdentity {
         return !name.isEmpty() && name.equals(Rules.nameKey(actual));
     }
 
+    // Android 15 may replace the whole notification with a system placeholder.
+    // Never use this path for visible message contents or a different numeric sender.
+    static boolean hiddenCandidate(String sender, long date, String title, String text, long when) {
+        if (date <= 0 || date != when || text == null) return false;
+        if (!text.equalsIgnoreCase("Sensitive notification content hidden")
+                && !text.equalsIgnoreCase("Sensitive content hidden")) return false;
+        return title == null || Rules.normalizeNumber(title).isEmpty() || sameSender(sender, title);
+    }
+
     static boolean matches(String sender, String body, long date, String title, String text, long when) {
         if (!sameSender(sender, title) || date <= 0 || date != when) return false;
         if (text == null || text.isEmpty()) return true;

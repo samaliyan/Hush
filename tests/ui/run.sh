@@ -248,8 +248,17 @@ adb shell cmd notification allow_listener "$PKG/$PKG.NotifListener"
 sleep 2
 open_app
 shot 14_main_all_done
+# Force a posted notification before removal. Otherwise Google Messages can skip posting
+# altogether if Hush deletes the row while the messaging app is still reading it.
+adb shell appops set $PKG WRITE_SMS ignore
 send 30007777 "Flash offer number two"
 send +989121234567 "Real message check"
+expect_kept "Flash offer number two"
+adb shell dumpsys notification --noredact > "$OUT/before_removal.txt"
+grep -qF "Flash offer number two" "$OUT/before_removal.txt" || fail "missing test notification before cleanup"
+adb shell input keyevent HOME
+adb shell appops set $PKG WRITE_SMS allow
+open_app
 expect_removed "Flash offer number two" 25
 sleep 4
 adb shell dumpsys notification --noredact > "$OUT/notifications.txt"

@@ -8,7 +8,7 @@
 - Preserve the original SIM, sent time, read and seen flags for new copies when supported by the SMS provider.
   Existing copies use the previous defaults. Retry incomplete restores without inserting the same SMS twice.
 - Protect specific restored messages in SQLite, prune stale entries and count failures across every restore page.
-- Require matching sender and timestamp for notification dismissal. Leave ambiguous notifications visible.
+- Match visible notifications by sender and timestamp. For hidden Android 15 alerts, check for a unique deletion and no retained SMS at that exact time.
 - Add filter, storage and emulator regression scenarios.
 
 ## 1.6

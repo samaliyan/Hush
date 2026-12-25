@@ -53,6 +53,11 @@ public final class StorageTest {
         check(Cleaner.autoPass(c,1).removed==0 && prefs.scanBefore()!=Long.MAX_VALUE, "save page cursor");
         check(Cleaner.autoPass(c,1).removed==1, "reach advertisement behind 2200 kept messages");
         check(count(c.inbox,"sms WHERE _id=1")==1, "pre-activation message untouched");
+        String hidden = "Sensitive notification content hidden";
+        check(Cleaner.hiddenRemoved(c, "Messages", hidden, now), "hidden notification confirmed");
+        send(c,now,"retained");
+        check(!Cleaner.hiddenRemoved(c, "Messages", hidden, now), "same-time retained text veto");
+        c.inbox.execSQL("DELETE FROM sms WHERE body='retained'");
         Vault.Item copy = v.list(1).get(0);
         check(copy.date==now && copy.sent==now-12 && copy.read==0 && copy.seen==0 && copy.sub==2, "copy metadata");
         db.execSQL("CREATE TRIGGER refuse BEFORE DELETE ON removed BEGIN SELECT RAISE(FAIL,'busy'); END");

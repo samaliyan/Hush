@@ -38,7 +38,7 @@ public final class NotifListener extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         try {
             if (!isMessaging(sbn.getPackageName())) return;
-            if (belongsToRemoved(sbn)) {
+            if (belongsToRemoved(sbn, false)) {
                 cancel(sbn);
                 return;
             }
@@ -86,12 +86,12 @@ public final class NotifListener extends NotificationListenerService {
         }
         if (all == null) return;
         for (StatusBarNotification sbn : all) {
-            if (isMessaging(sbn.getPackageName()) && belongsToRemoved(sbn)) cancel(sbn);
+            if (isMessaging(sbn.getPackageName()) && belongsToRemoved(sbn, true)) cancel(sbn);
         }
     }
 
     /** Never dismiss a group summary, an ambiguous notification, or a mixed conversation. */
-    private static boolean belongsToRemoved(StatusBarNotification sbn) {
+    private boolean belongsToRemoved(StatusBarNotification sbn, boolean worker) {
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null || (n.flags & (Notification.FLAG_GROUP_SUMMARY
                 | Notification.FLAG_ONGOING_EVENT)) != 0) return false;
@@ -108,7 +108,10 @@ public final class NotifListener extends NotificationListenerService {
             }
             return true;
         }
-        return Cleaner.wasRemoved(title, lastText(n), n.when);
+        CharSequence text = lastText(n);
+        return Cleaner.wasRemoved(title, text, n.when)
+                || (worker && android.os.Build.VERSION.SDK_INT >= 35 && Notification.CATEGORY_MESSAGE.equals(n.category)
+                && Cleaner.hiddenRemoved(this, title, text, n.when));
     }
 
     @SuppressWarnings("deprecation")
