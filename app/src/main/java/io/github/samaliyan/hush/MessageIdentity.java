@@ -36,6 +36,7 @@ final class MessageIdentity {
     static boolean hiddenCandidate(String sender, long date, String title, String text, long when) {
         if (date <= 0 || date != when || text == null) return false;
         if (!text.equalsIgnoreCase("Sensitive notification content hidden")
+                && !text.equals("محتوای اعلان حساس پنهان شده است")
                 && !text.equalsIgnoreCase("Sensitive content hidden")) return false;
         return title == null || Rules.normalizeNumber(title).isEmpty() || sameSender(sender, title);
     }

@@ -97,6 +97,13 @@ public final class NotifListener extends NotificationListenerService {
                 | Notification.FLAG_ONGOING_EVENT)) != 0) return false;
         CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
         Parcelable[] msgs = messages(n);
+        // Android 15 synthesizes a MessagingStyle entry with an empty person and a NEW
+        // timestamp. Only the outer notification retains the original SMS time.
+        if (worker && android.os.Build.VERSION.SDK_INT >= 35 && n.number <= 1
+                && Notification.CATEGORY_MESSAGE.equals(n.category)
+                && (msgs == null || msgs.length == 0 || (msgs.length == 1 && msgs[0] instanceof Bundle
+                && android.text.TextUtils.isEmpty(((Bundle) msgs[0]).getCharSequence("sender"))))
+                && Cleaner.hiddenRemoved(this, title, lastText(n), n.when)) return true;
         if (msgs != null && msgs.length > 0) {
             for (Parcelable message : msgs) {
                 if (!(message instanceof Bundle)) return false;
@@ -108,10 +115,7 @@ public final class NotifListener extends NotificationListenerService {
             }
             return true;
         }
-        CharSequence text = lastText(n);
-        return Cleaner.wasRemoved(title, text, n.when)
-                || (worker && android.os.Build.VERSION.SDK_INT >= 35 && Notification.CATEGORY_MESSAGE.equals(n.category)
-                && Cleaner.hiddenRemoved(this, title, text, n.when));
+        return Cleaner.wasRemoved(title, lastText(n), n.when);
     }
 
     @SuppressWarnings("deprecation")

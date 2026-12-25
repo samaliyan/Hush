@@ -37,6 +37,7 @@ public final class RegressionTest {
         check(!MessageIdentity.hiddenCandidate("30007777", 50, "30007778", hidden, 50), "other redacted sender");
         check(!MessageIdentity.hiddenCandidate("30007777", 50, "Messages", body, 50), "visible mismatch");
         check(!MessageIdentity.hiddenCandidate("30007777", 50, "Messages", hidden, 51), "other redacted time");
+        check(MessageIdentity.hiddenCandidate("30007777", 50, "پیام‌ها", "محتوای اعلان حساس پنهان شده است", 50), "Persian redaction");
         System.out.println("RegressionTest: " + cases + " passed");
     }
 }
