@@ -24,6 +24,7 @@ public final class CleanActivity extends Screen {
 
     /** Everything the screen knows. It moves on to the next screen when the phone is turned, also while work runs. */
     private static final class State {
+        Cleaner.Scan scan;
         List<Cleaner.Found> found;          // null while searching
         final Set<Long> unticked = new HashSet<>();
         boolean untickAll;                  // the choice was lost: start with nothing ticked
@@ -97,8 +98,10 @@ public final class CleanActivity extends Screen {
         s.working = true;
         rebuild();
         new Thread(() -> {
-            List<Cleaner.Found> f = Cleaner.find(app, 0, LIMIT);
+            Cleaner.Scan scan=Cleaner.scan(app,LIMIT);
+            List<Cleaner.Found> f=scan.ads;
             MAIN.post(() -> {
+                s.scan=scan;
                 s.found = f;
                 if (s.untickAll) for (Cleaner.Found x : f) s.unticked.add(x.msg.id);
                 s.untickAll = false;
@@ -142,6 +145,15 @@ public final class CleanActivity extends Screen {
             content.addView(w, ui.matchWrap(8));
         }
 
+        if(st.scan!=null && (!st.scan.review.isEmpty() || !st.scan.kept.isEmpty())) {
+            content.addView(ui.row(getString(R.string.scan_more),
+                    getString(R.string.scan_counts,st.scan.review.size(),st.scan.kept.size()),null,
+                    v -> startActivity(new Intent(this,ScanActivity.class))));
+        }
+        if(new Prefs(this).trial()) {
+            content.addView(ui.text(getString(R.string.trial_safe),15,ui.warn,Ui.MEDIUM));
+            return;
+        }
         if (st.found.isEmpty()) {
             LinearLayout c = ui.card();
             c.addView(ui.text(getString(R.string.clean_none), 16, ui.text, Ui.MEDIUM));
@@ -270,7 +282,8 @@ public final class CleanActivity extends Screen {
                 msg = t.getResources().getQuantityString(R.plurals.log_cleaned, r.removed, r.removed)
                         + (r.removed > 0 ? "\n" + t.getString(R.string.clean_undo) : "")
                         + (r.denied > 0 ? "\n" + t.getResources().getQuantityString(R.plurals.log_refused, r.denied, r.denied) : "");
-                again = Cleaner.find(app, 0, LIMIT);
+                s.scan=Cleaner.scan(app,LIMIT);
+                again=s.scan.ads;
             } catch (RuntimeException e) {
                 msg = t.getString(R.string.went_wrong);
                 again = s.found;

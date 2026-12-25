@@ -49,6 +49,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".TrialActivity" android:exported="false" />
+        <activity android:name=".LearningActivity" android:exported="false" />
+        <activity android:name=".ScanActivity" android:exported="false" />
         <activity android:name=".ReviewActivity" android:exported="false" />
         <activity android:name=".InsightsActivity" android:exported="false" />
         <activity android:name=".PersonalActivity" android:exported="false" />

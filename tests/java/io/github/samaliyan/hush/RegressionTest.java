@@ -60,7 +60,8 @@ public final class RegressionTest {
         check(rules.assess("30001234", "sale", false, none, 35, 61, () -> 0).action == Rules.Action.REVIEW, "raised threshold");
         check(rules.assess("30001234", "sale", false, none, 61, 90, () -> 0).action == Rules.Action.KEEP, "raised review boundary");
         check(rules.assess("Shop", offer, false, none, 45, 60, () -> 0).action == Rules.Action.REVIEW, "inclusive review boundary");
-        check(rules.assess("Shop", offer, false, none, 35, 60, () -> 20).action == Rules.Action.REMOVE, "learned template");
+        check(rules.assess("Shop", offer, false, none, 35, 60, () -> 20).action == Rules.Action.REVIEW, "two votes are insufficient");
+        check(rules.assess("Shop", offer, false, none, 35, 60, () -> 30).action == Rules.Action.REMOVE, "learned template");
         check(rules.assess("09121234567", offer, false, none, 35, 60, () -> 30).action != Rules.Action.REMOVE, "no learned mobile delete");
         check(rules.assess("Shop", offer, true, none, 35, 60, () -> 30).action == Rules.Action.KEEP, "contact priority");
         check(rules.assess("30001234", "sale", false, none, 35, 60, () -> -10).action == Rules.Action.REVIEW, "negative feedback");

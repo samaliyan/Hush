@@ -77,6 +77,8 @@ final class Cleaner {
         LOCK.lock();
         try {
             Vault vault = Vault.get(c);
+            vault.reconcile(new SmsStore(c));
+            vault.syncQueue(new SmsStore(c));
             vault.purge();
             vault.pruneProtection(new SmsStore(c));
         } finally {
@@ -122,8 +124,29 @@ final class Cleaner {
         }
     }
 
+    static final class Scan {
+        final List<Found> ads = new ArrayList<>();
+        final List<Vault.Pending> review = new ArrayList<>();
+        final List<SmsStore.Msg> kept = new ArrayList<>();
+    }
+
+    static Scan scan(Context c,int limit) {
+        Scan result=new Scan();
+        result.ads.addAll(classify(c,new SmsStore(c).inbox(0,limit),false,result));
+        return result;
+    }
+
+    static boolean same(SmsStore.Msg m,String sender,String body,long date,int sub) {
+        return m.date==date && m.sub==sub && java.util.Objects.equals(m.sender,sender)
+                && java.util.Objects.equals(m.body,body);
+    }
+
     /** Advertising among the given messages. @param remember skip texts that an earlier pass already kept */
     private static List<Found> classify(Context c, List<SmsStore.Msg> msgs, boolean remember) {
+        return classify(c,msgs,remember,null);
+    }
+
+    private static List<Found> classify(Context c,List<SmsStore.Msg> msgs,boolean remember,Scan scan) {
         SmsStore store = new SmsStore(c);
         Prefs prefs = new Prefs(c);
         Rules rules = prefs.rules();
@@ -131,10 +154,10 @@ final class Cleaner {
         Vault vault = Vault.get(c);
         Map<String, SmsStore.Contact> contacts = new java.util.HashMap<>();
         List<Found> out = new ArrayList<>();
-        long resumeAt = prefs.pauseUntil();
+
         java.util.Set<Integer> protectedSims = prefs.protectedSims();
         for (SmsStore.Msg m : msgs) {
-            if (remember && (m.date < resumeAt || protectedSims.contains(m.sub))) continue;
+            if (remember && (prefs.pausedMessage(m) || protectedSims.contains(m.sub))) continue;
             if (remember && !prefs.enabled()) break;
             String seen = m.id + "|" + m.date + "|" + (m.body == null ? 0 : m.body.hashCode());
             if (remember) {
@@ -142,9 +165,12 @@ final class Cleaner {
                     if (KEPT.contains(seen)) continue;
                 }
             }
-            Rules.Assessment decision = prefs.assess(rules, vault, m.sender, m.body, false);
+            Rules.Assessment decision = prefs.assess(rules, vault, m.sender, m.body, false, m.sub);
             Rules.Verdict v = decision.verdict;
+            boolean simulate = remember && prefs.trial();
             if (decision.action == Rules.Action.KEEP) {
+                if (scan!=null) scan.kept.add(m);
+                if (simulate && prefs.collecting()) vault.simulate(m,decision);
                 if (remember) {
                     synchronized (KEPT) {
                         if (KEPT.size() > 2000) KEPT.clear();
@@ -153,7 +179,11 @@ final class Cleaner {
                 }
                 continue;
             }
-            if (prefs.legacyRestored(m) || vault.protectedSms(m)) continue;
+            if (prefs.legacyRestored(m) || vault.protectedSms(m)) {
+                if (scan!=null) scan.kept.add(m);
+                if (simulate && prefs.collecting()) vault.simulate(m,new Rules.Assessment(Rules.Action.KEEP,Rules.Reason.NONE,0,0));
+                continue;
+            }
             // only then the (slower) contacts lookup: a contact keeps any text
             String key = m.sender == null ? "" : m.sender;
             SmsStore.Contact contact = contacts.get(key);
@@ -161,9 +191,25 @@ final class Cleaner {
                 contact = store.contact(m.sender);
                 contacts.put(key, contact);
             }
-            if (contactProtects(contact, v, m.sender) || vault.pending(m)) continue;
+            if (contactProtects(contact, v, m.sender)) {
+                if (scan!=null) scan.kept.add(m);
+                if (simulate && prefs.collecting()) vault.simulate(m,new Rules.Assessment(Rules.Action.KEEP,Rules.Reason.CONTACT,0,0));
+                continue;
+            }
+            if (simulate) {
+                if (prefs.collecting()) vault.simulate(m,decision);
+                continue;
+            }
+            if (vault.pending(m)) {
+                if (scan!=null) scan.review.add(new Vault.Pending(m,decision.score,decision.adjustment));
+                continue;
+            }
             if (decision.action == Rules.Action.REVIEW) {
-                if (remember) vault.enqueue(m, decision);
+                if (scan!=null) scan.review.add(new Vault.Pending(m,decision.score,decision.adjustment));
+                if (remember) {
+                    vault.enqueue(m, decision);
+                    if (prefs.reviewAlert()) Notices.review(c);
+                }
                 continue;
             }
             out.add(new Found(m, v));
@@ -187,10 +233,13 @@ final class Cleaner {
         Result r = new Result();
         Prefs prefs = new Prefs(c);
         SmsStore store = new SmsStore(c);
-        if (!prefs.enabled() || !store.canRead() || !store.canWrite()) return r;
+        if (!store.canRead()) return r;
         if (!lock(maxWaitMs)) return r;
         try {
-            if (!prefs.enabled()) return r;
+            Vault vault = Vault.get(c);
+            vault.reconcile(store);
+            vault.syncQueue(store);
+            if (!prefs.enabled() || (!store.canWrite() && !prefs.trial()) || (prefs.trial() && !prefs.collecting())) return r;
             if (prefs.activeSince() == 0) {
                 // The first time: what is already on the phone stays; the user looks through it in "Clean up".
                 startFromNow(c);
@@ -278,7 +327,7 @@ final class Cleaner {
         LOCK.lock();
         try {
             Vault vault = Vault.get(c);
-            if (!vault.pending(m)) return false;
+            if (!vault.pending(m) || (remove && new Prefs(c).trial())) return false;
             SmsStore store = new SmsStore(c);
             List<SmsStore.Msg> row = store.byId(m.id);
             if (row == null || row.isEmpty() || !vault.pending(row.get(0))) return false;
@@ -292,11 +341,8 @@ final class Cleaner {
                 keep.body = m.body;
                 keep.date = m.date;
                 keep.sub = m.sub;
-                vault.protect(keep);
+                vault.keep(m,keep);
             }
-            vault.resolve(m);
-            vault.record(remove ? "confirmed" : "saved");
-            vault.learn(m.sender, m.body, remove ? 1 : -1);
             return true;
         } finally {
             LOCK.unlock();
@@ -316,13 +362,24 @@ final class Cleaner {
         Vault vault = Vault.get(c);
         Prefs prefs = new Prefs(c);
 
-        for (Found f : list) {
+        for (Found candidate : list) {
+            if (prefs.trial()) break;
+            List<SmsStore.Msg> current=store.byId(candidate.msg.id);
+            if(current==null) { r.denied++; continue; }
+            if(current.isEmpty() || !same(current.get(0),candidate.msg.sender,candidate.msg.body,candidate.msg.date,candidate.msg.sub)) continue;
+            SmsStore.Msg fresh=current.get(0);
+            Found f = new Found(fresh,candidate.verdict);
+            if (candidate.verdict.reason != Rules.Reason.REVIEW) {
+                Rules.Assessment a=prefs.assess(prefs.rules(),vault,fresh.sender,fresh.body,false,fresh.sub);
+                if(!a.verdict.remove || contactProtects(store.contact(fresh.sender),a.verdict,fresh.sender)
+                        || prefs.legacyRestored(fresh)) continue;
+            } else if(!vault.pending(fresh)) continue;
             if (since != 0 && (!prefs.enabled() || prefs.activeSince() != since)) break;
             if (vault.protectedSms(f.msg) || (f.verdict.reason != Rules.Reason.REVIEW && vault.pending(f.msg))) continue;
             long copy;
             long previous;
             try {
-                previous = vault.find(f.msg);
+                previous = vault.find(f.msg,true);
                 // Even on retry, use a fresh id and retention period. An older clear dialog
                 // must never cover the backup for a later deletion.
                 copy = vault.add(f.msg, f.verdict.reason.name(), batch);
@@ -336,13 +393,16 @@ final class Cleaner {
                 vault.delete(copy);
                 break;
             }
-            switch (store.delete(f.msg, () -> since == 0 || (prefs.enabled() && prefs.activeSince() == since && prefs.accepts(f.msg)))) {
+            switch (store.delete(f.msg, () -> !prefs.trial() && (since == 0 || (prefs.enabled() && prefs.activeSince() == since && prefs.accepts(f.msg))))) {
                 case REMOVED:
                     if (previous >= 0) vault.delete(previous);
                     r.bodies.add(f.msg.body);
                     markRemoved(f.msg);
-                    vault.record("removed");
-                    vault.record("reason." + f.verdict.reason.name());
+                    try {
+                        vault.finishRemoval(copy,f.msg,f.verdict.reason.name());
+                    } catch (RuntimeException pending) {
+                        android.util.Log.w("Hush","Backup retained for reconciliation");
+                    }
                     r.removed++;
                     break;
                 case WAS_GONE:      // removed by the user or another app meanwhile

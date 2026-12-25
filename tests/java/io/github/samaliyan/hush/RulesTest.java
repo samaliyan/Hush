@@ -115,7 +115,7 @@ public final class RulesTest {
         check(r, "+989121234567", "قرعه‌کشی بزرگ", true, Rules.Reason.BLOCKED_WORD);
         check(r, "30009999", "کد تخفیف اسنپ لغو11", false, Rules.Reason.ALLOWED_WORD);
         // the user's own block word wins over the built-in "code or bank" protection
-        check(r, "+989121234567", "کد تایید وام: 1234", true, Rules.Reason.BLOCKED_WORD);
+        check(r, "+989121234567", "کد تایید وام: 1234", false, Rules.Reason.CODE_OR_BANK);
         Rules lr = new Rules(NONE, NONE, NONE, list("لغو"), true);
         check(lr, "+989121234567", "تا پایان موجودی! جهت لغو پیامک بزنید", true, Rules.Reason.BLOCKED_WORD);
         check(lr, "+989121234567", "۳ روز مانده. لغو", true, Rules.Reason.BLOCKED_WORD);
@@ -123,8 +123,8 @@ public final class RulesTest {
         check(n, "snapp", "تخفیف لغو11", false, Rules.Reason.ALLOWED_SENDER);
         check(n, "BIMEHAD", "hello", true, Rules.Reason.BLOCKED_SENDER);
         check(n, "Digikala", "hello", false, Rules.Reason.NONE);
-        // a blocked number does remove even a code-looking text (the user asked for it)
-        check(r, "+989351234567", "کد تایید 1234", true, Rules.Reason.BLOCKED_SENDER);
+        // 2.1 protects codes before sender and word blocks
+        check(r, "+989351234567", "کد تایید 1234", false, Rules.Reason.CODE_OR_BANK);
     }
 
     static void adLinesOff() {
@@ -244,7 +244,7 @@ public final class RulesTest {
         check(w, "BankMellat", "دوام حساب", false, Rules.Reason.NONE);
         check(w, "30001234", "کد تایید شما: 481123", false, Rules.Reason.CODE_OR_BANK);
         check(w, "+989121234567", "وام فوری", true, Rules.Reason.BLOCKED_WORD);
-        check(w, "+989121234567", "وامی بدون ضامن", true, Rules.Reason.BLOCKED_WORD);
+        check(w, "+989121234567", "وامی بدون ضامن", false, Rules.Reason.NONE);
         check(w, "BANKMELLAT-ADS", "hello", true, Rules.Reason.BLOCKED_SENDER);
     }
 

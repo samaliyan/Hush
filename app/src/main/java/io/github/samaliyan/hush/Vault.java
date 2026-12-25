@@ -18,10 +18,10 @@ final class Vault extends SQLiteOpenHelper {
     private final Prefs settings;
 
     static final class Item {
-        long id;
+        long id, source;
         String sender, body, reason;
         long date, removedAt, sent;
-        int sub, read, seen;
+        int sub, read, seen, pending, restoreBase;
     }
 
     private static Vault instance;
@@ -32,7 +32,7 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     private Vault(Context c) {
-        super(c, "vault.db", null, 5);
+        super(c, "vault.db", null, 6);
         settings = new Prefs(c);
     }
 
@@ -44,6 +44,7 @@ final class Vault extends SQLiteOpenHelper {
         createActivity(db);
         upgradeCopies(db);
         createInsights(db);
+        upgradeSafety(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
@@ -55,6 +56,26 @@ final class Vault extends SQLiteOpenHelper {
         }
         if (oldV < 4) upgradeCopies(db);
         if (oldV < 5) createInsights(db);
+        if (oldV < 6 && newV >= 6) {
+            upgradeSafety(db);
+            // Old ad snippets may contain sensitive text. Keep titles and timestamps only.
+            db.execSQL("UPDATE activity SET detail=''");
+        }
+    }
+
+    private static void upgradeSafety(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE removed ADD COLUMN source INTEGER NOT NULL DEFAULT -1");
+        db.execSQL("ALTER TABLE removed ADD COLUMN pending INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE removed ADD COLUMN restore_base INTEGER NOT NULL DEFAULT -1");
+        db.execSQL("CREATE INDEX recovery ON removed(pending,restore_base)");
+        db.execSQL("ALTER TABLE feedback ADD COLUMN sender TEXT NOT NULL DEFAULT ''");
+        db.execSQL("ALTER TABLE feedback ADD COLUMN domain TEXT NOT NULL DEFAULT ''");
+        db.execSQL("ALTER TABLE feedback ADD COLUMN sub INTEGER NOT NULL DEFAULT -1");
+        db.execSQL("ALTER TABLE feedback ADD COLUMN votes INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE feedback ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0");
+        // Generic 2.0 link hashes cannot be assigned a verified host. Retain them only for inspection.
+        db.execSQL("UPDATE feedback SET disabled=1");
+        db.execSQL("CREATE TABLE simulation (sms INTEGER PRIMARY KEY,stamp INTEGER,digest TEXT,action TEXT,score INTEGER)");
     }
 
     private static void upgradeCopies(SQLiteDatabase db) {
@@ -138,14 +159,17 @@ final class Vault extends SQLiteOpenHelper {
         v.put("reason", reason);
         v.put("removed_at", System.currentTimeMillis());
         v.put("batch", batch);
+        v.put("source",m.id);
+        v.put("pending",m.id > 0 ? 1 : 0);
         return getWritableDatabase().insertOrThrow("removed", null, v);
     }
 
-    long find(SmsStore.Msg m) {
+    long find(SmsStore.Msg m) { return find(m,false); }
+    long find(SmsStore.Msg m,boolean incompleteOnly) {
         try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id"},
-                "date = ? AND sender = ? AND body = ? AND sub = ?",
+                "date = ? AND sender = ? AND body = ? AND sub = ? AND source = ?" + (incompleteOnly?" AND pending=1":""),
                 new String[]{Long.toString(m.date), m.sender == null ? "" : m.sender,
-                        m.body == null ? "" : m.body, Integer.toString(m.sub)}, null, null, null, "1")) {
+                        m.body == null ? "" : m.body, Integer.toString(m.sub), Long.toString(m.id)}, null, null, null, "1")) {
             return c.moveToFirst() ? c.getLong(0) : -1;
         }
     }
@@ -208,7 +232,7 @@ final class Vault extends SQLiteOpenHelper {
 
     private List<Item> items(String where, String[] args, String order, int limit) {
         List<Item> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id", "sender", "body", "date", "reason", "removed_at", "sent", "sub", "was_read", "seen"},
+        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id", "sender", "body", "date", "reason", "removed_at", "sent", "sub", "was_read", "seen", "source", "pending", "restore_base"},
                 where, args, null, null, order, Integer.toString(limit))) {
             while (c.moveToNext()) {
                 Item i = new Item();
@@ -222,6 +246,9 @@ final class Vault extends SQLiteOpenHelper {
                 i.sub = c.getInt(7);
                 i.read = c.getInt(8);
                 i.seen = c.getInt(9);
+                i.source = c.getLong(10);
+                i.pending = c.getInt(11);
+                i.restoreBase = c.getInt(12);
                 out.add(i);
             }
         }
@@ -260,14 +287,15 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     void clear(long through) {
-        getWritableDatabase().delete("removed", "_id <= ?", new String[]{Long.toString(through)});
+        getWritableDatabase().delete("removed", "pending=0 AND restore_base<0 AND _id <= ?", new String[]{Long.toString(through)});
     }
 
     /** Deletes expired copies and activity entries older than 30 days. */
     void purge() {
         long now = System.currentTimeMillis();
         SQLiteDatabase db = getWritableDatabase();
-        db.delete("removed", "removed_at < ?", new String[]{Long.toString(now - settings.retention() * 86_400_000L)});
+        db.delete("removed", "pending=0 AND restore_base<0 AND removed_at < ?", new String[]{Long.toString(now - settings.retention() * 86_400_000L)});
+        db.delete("feedback","touched<?",new String[]{Long.toString(now-180*86400000L)});
         db.delete("daily", "day < ?", new String[]{Long.toString(today() - 89)});
         db.delete("activity", "time < ?", new String[]{Long.toString(now - 30 * 24L * 3600_000L)});
     }
@@ -313,6 +341,24 @@ final class Vault extends SQLiteOpenHelper {
         getWritableDatabase().delete("review", SAME, identity(m));
     }
 
+    private long checkedSms;
+    void syncQueue(SmsStore store) {
+        List<String[]> refs=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT sms,stamp,sub,digest FROM review WHERE sms>? ORDER BY sms LIMIT 64",
+                new String[]{Long.toString(checkedSms)})) {
+            while(c.moveToNext()) refs.add(new String[]{Long.toString(c.getLong(0)),Long.toString(c.getLong(1)),
+                    Integer.toString(c.getInt(2)),c.getString(3)});
+        }
+        for(String[] ref:refs) {
+            checkedSms=Long.parseLong(ref[0]);
+            List<SmsStore.Msg> live=store.byId(checkedSms);
+            if(live==null) return;
+            if(live.isEmpty() || !java.util.Arrays.equals(identity(live.get(0)),ref))
+                getWritableDatabase().delete("review",SAME,ref);
+        }
+        if(refs.size()<64) checkedSms=0;
+    }
+
     int waiting() {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM review", null)) {
             return c.moveToFirst() ? c.getInt(0) : 0;
@@ -338,44 +384,95 @@ final class Vault extends SQLiteOpenHelper {
         return result;
     }
 
-    // One vote adjusts similar messages from this sender by ten points. Ignore variable digits and URLs.
-    private static String pattern(String sender, String body) {
+    static final class PatternInfo {
+        String key, sender, domain;
+        int balance, sub, votes;
+        long touched;
+        boolean disabled;
+    }
+
+    private static final java.util.regex.Pattern URL = java.util.regex.Pattern.compile(
+            "(?i)(?:https?://|www\\.)[^\\s]+|\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,}(?:/\\S*)?");
+    static String domain(String body) {
+        java.util.regex.Matcher m = URL.matcher(Rules.normalizeText(body));
+        java.util.Set<String> hosts = new java.util.TreeSet<>();
+        while (m.find()) {
+            String link = m.group();
+            try {
+                String host = java.net.URI.create(link.contains("://") ? link : "https://" + link).getHost();
+                hosts.add(host == null ? MessageIdentity.fingerprint("",link) : host);
+            } catch (IllegalArgumentException ex) { hosts.add(MessageIdentity.fingerprint("",link)); }
+        }
+        return String.join(", ", hosts);
+    }
+
+    static String pattern(String sender, String body) { return pattern(sender,body,-1); }
+    private static String pattern(String sender,String body,int sub) {
         String number = Rules.normalizeNumber(sender);
-        String shape = Rules.normalizeText(body).replaceAll("https?://\\S+|www\\.\\S+", "<link>")
-                .replaceAll("[0-9]+", "#").replaceAll("\\s+", " ").trim();
-        return MessageIdentity.fingerprint(number.isEmpty() ? Rules.nameKey(sender) : number, shape);
+        String shape = URL.matcher(Rules.normalizeText(body)).replaceAll("<link>").replaceAll("[0-9]+","#");
+        return MessageIdentity.fingerprint((number.isEmpty() ? Rules.nameKey(sender) : number) + "|" + sub,
+                domain(body) + "|" + shape);
     }
 
-    int adjustment(String sender, String body) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT balance FROM feedback WHERE pattern=?",
-                new String[]{pattern(sender,body)})) {
-            return c.moveToFirst() ? c.getInt(0) * 10 : 0;
+    static int decayed(int balance,long age) {
+        long days = Math.max(0,age)/86400000L;
+        int percent = days < 30 ? 100 : days < 60 ? 75 : days < 90 ? 50 : days < 180 ? 25 : 0;
+        return balance * percent / 10;
+    }
+
+    int adjustment(String sender,String body) { return adjustment(sender,body,-1); }
+    int adjustment(String sender,String body,int sub) {
+        if (settings.muted(sender)) return 0;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT balance,touched FROM feedback WHERE pattern=? AND disabled=0",
+                new String[]{pattern(sender,body,settings.splitSim()?sub:-1)})) {
+            return c.moveToFirst() ? decayed(c.getInt(0), System.currentTimeMillis()-c.getLong(1)) : 0;
         }
     }
 
-    void learn(String sender, String body, int vote) {
-        if (!settings.learning()) return;
-        try {
-            updatePattern(sender, body, vote);
-        } catch (RuntimeException unavailable) {
-            // A completed restore or review must not be reported as failed because learning failed.
-            android.util.Log.w("Hush", "Could not save local feedback");
-        }
+    void learn(String sender,String body,int vote) { learn(sender,body,vote,-1); }
+    void learn(String sender,String body,int vote,int sub) {
+        if (!settings.learning() || settings.muted(sender)) return;
+        try { updatePattern(sender,body,vote,sub); }
+        catch (RuntimeException unavailable) { android.util.Log.w("Hush","Could not save local feedback"); }
     }
 
-    private void updatePattern(String sender, String body, int vote) {
+    private void updatePattern(String sender,String body,int vote,int sub) {
         SQLiteDatabase db = getWritableDatabase();
-        String key = pattern(sender,body);
-        db.execSQL("INSERT OR REPLACE INTO feedback VALUES(?,MAX(-3,MIN(3,COALESCE("
-                + "(SELECT balance FROM feedback WHERE pattern=?),0)+?)),?)",
-                new Object[]{key,key,vote,System.currentTimeMillis()});
+        int slot = settings.splitSim()?sub:-1;
+        String key = pattern(sender,body,slot);
+        long now = System.currentTimeMillis();
+        db.execSQL("INSERT OR IGNORE INTO feedback(pattern,balance,touched,sender,domain,sub) VALUES(?,0,?,?,?,?)",
+                new Object[]{key,now,sender==null?"":sender,domain(body),slot});
+        db.execSQL("UPDATE feedback SET balance=MAX(-3,MIN(3,(CASE WHEN touched<? THEN 0 ELSE balance END)+?)),"
+                + "votes=votes+1,touched=? WHERE pattern=? AND disabled=0",
+                new Object[]{now-180*86400000L,vote,now,key});
         db.execSQL("DELETE FROM feedback WHERE rowid IN (SELECT rowid FROM feedback ORDER BY touched DESC,rowid DESC LIMIT -1 OFFSET 2000)");
     }
+
+    List<PatternInfo> patterns() {
+        List<PatternInfo> out = new ArrayList<>();
+        try (Cursor c=getReadableDatabase().rawQuery("SELECT pattern,sender,domain,sub,balance,votes,touched,disabled FROM feedback ORDER BY touched DESC",null)) {
+            while(c.moveToNext()) {
+                PatternInfo p=new PatternInfo();
+                p.key=c.getString(0); p.sender=c.getString(1); p.domain=c.getString(2); p.sub=c.getInt(3);
+                p.balance=c.getInt(4); p.votes=c.getInt(5); p.touched=c.getLong(6); p.disabled=c.getInt(7)!=0;
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    void correct(String key,int vote) {
+        getWritableDatabase().execSQL("UPDATE feedback SET balance=MAX(-3,MIN(3,balance+?)),touched=?,votes=votes+1 WHERE pattern=?",
+                new Object[]{vote,System.currentTimeMillis(),key});
+    }
+
+    void forget(String key) { getWritableDatabase().delete("feedback","pattern=?",new String[]{key}); }
 
     void forget() { getWritableDatabase().delete("feedback", null, null); }
 
     int learned() {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM feedback WHERE balance<>0", null)) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM feedback WHERE balance<>0 AND disabled=0", null)) {
             return c.moveToFirst() ? c.getInt(0) : 0;
         }
     }
@@ -405,4 +502,109 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     void clearReport() { getWritableDatabase().delete("daily", null, null); }
+
+    void simulate(SmsStore.Msg m, Rules.Assessment a) {
+        getWritableDatabase().execSQL("INSERT OR IGNORE INTO simulation VALUES(?,?,?,?,?)",
+                new Object[]{m.id,m.date,MessageIdentity.fingerprint(m.sender,m.body),a.action.name(),a.score});
+    }
+
+    int simulated(String action) {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM simulation WHERE action=?",new String[]{action})) {
+            return c.moveToFirst()?c.getInt(0):0;
+        }
+    }
+
+    void clearSimulation() { getWritableDatabase().delete("simulation",null,null); }
+
+    List<Pending> simulatedRows(SmsStore store,String action,int limit) {
+        List<Pending> rows=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT sms,stamp,digest,score FROM simulation WHERE action=? ORDER BY stamp DESC",
+                new String[]{action})) {
+            while(rows.size()<limit && c.moveToNext()) {
+                List<SmsStore.Msg> found=store.byId(c.getLong(0));
+                if(found==null || found.isEmpty()) continue;
+                SmsStore.Msg m=found.get(0);
+                if(c.getLong(1)==m.date && c.getString(2).equals(MessageIdentity.fingerprint(m.sender,m.body)))
+                    rows.add(new Pending(m,c.getInt(3),0));
+            }
+        }
+        return rows;
+    }
+
+    int sum(String kind,int days) {
+        int n=0;
+        int[] counts=report(days).get(kind);
+        if(counts!=null) for(int x:counts) n+=x;
+        return n;
+    }
+
+    void finishRemoval(long id,SmsStore.Msg m,String reason) {
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.execSQL("UPDATE removed SET pending=0 WHERE _id=?",new Object[]{id});
+            if ("REVIEW".equals(reason)) {
+                resolve(m);
+                record("confirmed");
+                learn(m.sender,m.body,1,m.sub);
+            }
+            record("removed");
+            record("reason."+reason);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    void keep(SmsStore.Msg m,Item item) {
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            protect(item);
+            resolve(m);
+            record("saved");
+            learn(m.sender,m.body,-1,m.sub);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    int prepareRestore(Item i,int matches) {
+        SQLiteDatabase db=getWritableDatabase();
+        db.execSQL("UPDATE removed SET restore_base=? WHERE _id=? AND restore_base<0 AND pending=0",
+                new Object[]{matches,i.id});
+        try(Cursor c=db.rawQuery("SELECT restore_base FROM removed WHERE _id=?",new String[]{Long.toString(i.id)})) {
+            return c.moveToFirst()?c.getInt(0):-1;
+        }
+    }
+
+    boolean finishRestore(Item i) {
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if(!delete(i.id)) return false;
+            record("restored");
+            learn(i.sender,i.body,-1,i.sub);
+            db.setTransactionSuccessful();
+            return true;
+        } finally { db.endTransaction(); }
+    }
+
+    // Only reconcile observed provider effects. Never replay a destructive operation after restart.
+    void reconcile(SmsStore store) {
+        for(Item i:items("pending=1 OR restore_base>=0",null,"_id",Integer.MAX_VALUE)) {
+            if(i.pending==1) {
+                List<SmsStore.Msg> current=store.byId(i.source);
+                if(current==null) continue;
+                if(!current.isEmpty() && Cleaner.same(current.get(0),i.sender,i.body,i.date,i.sub)) {
+                    delete(i.id);
+                    continue;
+                }
+                SmsStore.Msg m=new SmsStore.Msg();
+                m.id=i.source; m.sender=i.sender; m.body=i.body; m.date=i.date; m.sub=i.sub;
+                finishRemoval(i.id,m,i.reason);
+            } else {
+                int count=store.matches(i);
+                if(count>i.restoreBase) finishRestore(i);
+                else if(count>=0) getWritableDatabase().execSQL("UPDATE removed SET restore_base=-1 WHERE _id=?",new Object[]{i.id});
+            }
+        }
+    }
 }

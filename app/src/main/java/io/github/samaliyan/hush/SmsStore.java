@@ -103,8 +103,8 @@ final class SmsStore {
 
     /** Null is an unavailable provider, distinct from an empty page. */
     List<Msg> after(long id, long since, long before, int limit) {
-        return queryPage("(_id > ? OR date >= ?) AND _id < ?",
-                new String[]{Long.toString(id), Long.toString(since), Long.toString(before)}, "_id DESC", limit);
+        return queryPage("_id > ? AND _id < ?",
+                new String[]{Long.toString(id), Long.toString(before)}, "_id DESC", limit);
     }
 
     /** -1 means the baseline could not be established. Zero is a verified empty inbox. */
@@ -216,17 +216,26 @@ final class SmsStore {
     }
 
     /** Do not insert on an inconclusive lookup. A previous insert may already have succeeded. */
-    boolean restore(Vault.Item i) {
+    int matches(Vault.Item i) {
         try {
+            int matches = 0;
             try (Cursor c = ctx.getContentResolver().query(INBOX, new String[]{"address", "body", "sub_id"},
                     "date = ?", new String[]{Long.toString(i.date)}, null)) {
-                if (c == null) return false;
+                if (c == null) return -1;
                 while (c.moveToNext()) {
                     if (i.sender.equals(c.isNull(0) ? "" : c.getString(0))
                             && i.body.equals(c.isNull(1) ? "" : c.getString(1))
-                            && (i.sub < 0 || (!c.isNull(2) && c.getInt(2) == i.sub))) return true;
+                            && (i.sub < 0 || (!c.isNull(2) && c.getInt(2) == i.sub))) matches++;
                 }
             }
+            return matches;
+        } catch (RuntimeException unavailable) {
+            return -1;
+        }
+    }
+
+    boolean restore(Vault.Item i) {
+        try {
             ContentValues v = new ContentValues();
             v.put(Telephony.Sms.ADDRESS, i.sender);
             v.put(Telephony.Sms.BODY, i.body);

@@ -41,6 +41,12 @@ final class Notices {
         p.setStopNoticeShown(true);
     }
 
+    static void review(Context c) {
+        Context t = Lang.wrap(c);
+        try { show(c, 3, t.getString(R.string.quarantine), t.getString(R.string.new_pending), ReviewActivity.class); }
+        catch (RuntimeException ignored) { /* Notification permission may have changed. */ }
+    }
+
     static void suspicious(Context c, String from) {
         Context t = Lang.wrap(c);
         show(c, FRAUD, t.getString(R.string.fraud_title), t.getString(R.string.fraud_text, from), ActivityActivity.class);

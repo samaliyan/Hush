@@ -44,11 +44,13 @@ final class Restorer {
             Cleaner.LOCK.lock();
             try {
                 if (!vault.contains(i.id)) continue;
+                int matches=store.matches(i);
+                if(matches<0) continue;
+                int before=vault.prepareRestore(i,matches);
+                if(before<0) continue;
                 vault.protect(i);
-                if (store.restore(i) && vault.delete(i.id)) {
+                if ((matches>before || (matches==before && store.restore(i))) && vault.finishRestore(i)) {
                     prefs.addRemoved(-1);
-                    vault.record("restored");
-                    vault.learn(i.sender, i.body, -1);
                     ok++;
                 }
             } finally {

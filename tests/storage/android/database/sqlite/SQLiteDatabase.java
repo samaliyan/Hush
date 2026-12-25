@@ -5,6 +5,10 @@ import android.database.Cursor;
 import java.sql.*;
 
 public class SQLiteDatabase {
+    private boolean success;
+    public void beginTransaction() { success=false; execSQL("BEGIN"); }
+    public void setTransactionSuccessful() { success=true; }
+    public void endTransaction() { execSQL(success ? "COMMIT" : "ROLLBACK"); }
     private final Connection db;
     public SQLiteDatabase() {
         try { db = DriverManager.getConnection("jdbc:sqlite::memory:"); }

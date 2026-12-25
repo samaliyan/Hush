@@ -40,9 +40,10 @@ public final class MainActivity extends Screen {
         rebuild();
         // anything left over is removed whenever the app is opened
         new Thread(() -> {
+            int oldCount = Vault.get(this).waiting();
             Cleaner.Result r = Cleaner.autoPass(getApplicationContext(), R.string.by_opening);
             Notices.checkHealth(getApplicationContext());
-            if (r.removed > 0 || Vault.get(this).waiting() > 0) onUi(this::rebuild);
+            if (r.removed > 0 || Vault.get(this).waiting() != oldCount) onUi(this::rebuild);
         }, "hush-open").start();
         Prefs p = new Prefs(this);
         if (updater != null && System.currentTimeMillis() - p.lastUpdateCheck() > UPDATE_CHECK_EVERY) updater.check(true);
@@ -78,7 +79,12 @@ public final class MainActivity extends Screen {
         LinearLayout status = ui.card();
         String state, detail;
         int fg, bg;
-        if (!read || !write) {
+        if (prefs.trial()) {
+            state = getString(R.string.trial);
+            detail = getString(prefs.collecting()?R.string.trial_live:R.string.trial_done);
+            fg = ui.warn;
+            bg = ui.warnSoft;
+        } else if (!read || !write) {
             state = getString(R.string.state_setup);
             detail = getString(R.string.state_setup_detail);
             fg = ui.warn;
@@ -104,16 +110,11 @@ public final class MainActivity extends Screen {
         status.addView(d);
 
         Vault vault = Vault.get(this);
-        java.util.Calendar midnight = java.util.Calendar.getInstance();
-        midnight.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        midnight.set(java.util.Calendar.MINUTE, 0);
-        midnight.set(java.util.Calendar.SECOND, 0);
-        midnight.set(java.util.Calendar.MILLISECOND, 0);
         LinearLayout stats = new LinearLayout(this);
         stats.setPadding(0, ui.dp(16), 0, 0);
-        stats.addView(stat(getString(R.string.stat_today), vault.countSince(midnight.getTimeInMillis())), weight());
-        stats.addView(stat(getString(R.string.stat_week), vault.countSince(System.currentTimeMillis() - Vault.KEEP_DAYS * 24L * 3600_000L)), weight());
-        stats.addView(stat(getString(R.string.stat_total), prefs.removedTotal()), weight());
+        stats.addView(stat(getString(R.string.stat_today), vault.sum("removed",1)), weight());
+        stats.addView(stat(getString(R.string.stat_week), vault.sum("removed",7)), weight());
+        stats.addView(stat(getString(R.string.stat_total), vault.countSince(0)), weight());
         status.addView(stats);
         content.addView(status, ui.matchWrap(14));
 
@@ -180,6 +181,9 @@ public final class MainActivity extends Screen {
         msgs.addView(ui.divider());
         msgs.addView(ui.row(getString(R.string.insights), getString(R.string.insights_hint), null,
                 v -> startActivity(new Intent(this, InsightsActivity.class))));
+        msgs.addView(ui.divider());
+        msgs.addView(ui.row(getString(R.string.trial),getString(prefs.trial()?R.string.trial_results:R.string.trial_hint),null,
+                v -> startActivity(new Intent(this,TrialActivity.class))));
         content.addView(msgs);
 
         // ---- settings

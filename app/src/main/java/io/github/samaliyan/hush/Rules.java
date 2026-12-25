@@ -75,9 +75,13 @@ final class Rules {
         final Action action;
         final Verdict verdict;
         final int score, adjustment;
+        int[] parts = new int[8];
+        int raw;
+        Assessment evidence(int[] values, int sum) { parts = values; raw = sum; return this; }
         Assessment(Action action, Reason reason, int score, int adjustment) {
             this.action = action;
             this.verdict = new Verdict(action == Action.REMOVE, reason);
+            this.raw = score;
             this.score = Math.max(0, Math.min(100, score));
             this.adjustment = adjustment;
         }
@@ -103,27 +107,31 @@ final class Rules {
         if (!forced && !base.remove && (!smart || words == 0) && !unsub)
             return new Assessment(Action.KEEP, base.reason, 0, 0);
 
-        int points = (unsub ? 45 : 0) + (bulk ? 30 : 0)
-                + (words == 0 ? 0 : 30 + 10 * Math.min(2, words - 1))
-                + (LINK.matcher(text).find() ? 15 : 0) + (emojis(text) >= 2 ? 5 : 0)
-                + (pushes(text) ? 30 : 0);
-        if (base.reason == Reason.AD_CONTENT) points = Math.max(60, points);
+        int[] parts = {unsub ? 45 : 0, bulk ? 30 : 0, words == 0 ? 0 : 30 + 10 * Math.min(2, words - 1),
+                LINK.matcher(text).find() ? 15 : 0, emojis(text) >= 2 ? 5 : 0, pushes(text) ? 30 : 0, 0, 0};
+        int points = 0;
+        for (int n : parts) points += n;
+        if (base.reason == Reason.AD_CONTENT && points < 60) {
+            parts[6] = 60 - points;
+            points = 60;
+        }
         int change = Math.max(-30, Math.min(30, feedback.getAsInt()));
+        parts[7] = change;
         int score = Math.max(0, Math.min(100, points + change));
-        if (forced) return new Assessment(Action.REVIEW, Reason.REVIEW, score, change);
+        if (forced) return new Assessment(Action.REVIEW, Reason.REVIEW, score, change).evidence(parts, points + change);
         if (base.reason == Reason.CAUTIOUS && !unsub)
-            return new Assessment(Action.KEEP, base.reason, score, change);
+            return new Assessment(Action.KEEP, base.reason, score, change).evidence(parts, points + change);
         // Learning never turns an otherwise kept mobile, service or gentle-mode text into an auto-delete.
-        boolean learned = !base.remove && base.reason == Reason.NONE && smart && change >= 20
+        boolean learned = !base.remove && base.reason == Reason.NONE && smart && change >= 30
                 && (!number.isEmpty() || !nameKey(sender).isEmpty()) && !CODE.matcher(text).find()
                 && sensitivity != GENTLE && !isMobile(number) && words > 0 && LINK.matcher(text).find()
                 && !NOTICE.matcher(text).find() && !WEAK_CODE.matcher(text).find() && !WEAK_BANK.matcher(text).find();
         boolean bareFooter = unsub && words == 0 && !pushes(text) && !LINK.matcher(text).find();
         if (score >= removeAt && !bareFooter && (base.remove || learned))
-            return new Assessment(Action.REMOVE, learned ? Reason.LEARNED : base.reason, score, change);
+            return new Assessment(Action.REMOVE, learned ? Reason.LEARNED : base.reason, score, change).evidence(parts, points + change);
         if (score >= reviewAt)
-            return new Assessment(Action.REVIEW, Reason.REVIEW, score, change);
-        return new Assessment(Action.KEEP, change < 0 ? Reason.LEARNED : base.remove ? Reason.CAUTIOUS : base.reason, score, change);
+            return new Assessment(Action.REVIEW, Reason.REVIEW, score, change).evidence(parts, points + change);
+        return new Assessment(Action.KEEP, change < 0 ? Reason.LEARNED : base.remove ? Reason.CAUTIOUS : base.reason, score, change).evidence(parts, points + change);
     }
 
     /** Number starts of the bulk lines in Iran (used for advertising and for service texts). */
@@ -253,13 +261,15 @@ final class Rules {
         if (!num.isEmpty() ? matchesExact(allowNumbers, num) : matchesExact(allowNames, name)) return keep(Reason.ALLOWED_SENDER);
         if (inContacts) return keep(Reason.CONTACT);
         if (containsAny(text, allowWords)) return keep(Reason.ALLOWED_WORD);
-        if (!num.isEmpty() ? startsWithAny(num, blockNumbers) : matchesExact(blockNames, name)) return remove(Reason.BLOCKED_SENDER);
-        if (containsAny(text, blockWords)) return remove(Reason.BLOCKED_WORD);
-
         int promo = promoWords(text);
         boolean unsubscribe = hasUnsubscribe(num, text, lines, promo);
         if (OFFICIAL.matcher(text).find()) return keep(foreignLink(text) ? Reason.SUSPICIOUS : Reason.CODE_OR_BANK);
         if (isCodeOrBank(text, promo, unsubscribe)) return keep(Reason.CODE_OR_BANK);
+        if ((unsubscribe || (adLines && isAdLine(num)) || promo > 0 || !blockWords.isEmpty() || !blockNumbers.isEmpty())
+                && (CONFIRMATION.matcher(text).find() || RECEIPT.matcher(text).find())) return keep(Reason.SERVICE);
+        if (!num.isEmpty() ? startsWithAny(num, blockNumbers) : matchesExact(blockNames, name)) return remove(Reason.BLOCKED_SENDER);
+        if (containsAny(text, blockWords)) return remove(Reason.BLOCKED_WORD);
+
         boolean bulk = adLines && isAdLine(num);
         if (unsubscribe || bulk) {
             if (CONFIRMATION.matcher(text).find() || isService(text, promo)) return keep(Reason.SERVICE);
@@ -295,13 +305,12 @@ final class Rules {
 
     // ------------------------------------------------------------------ codes, bank texts, service texts
 
-    /**
-     * A clear login code always counts. A bank text with an unsubscribe code and two or more offer words, and a
-     * bare "کد 1234" or amount next to an offer word, are advertising.
-     */
+    /** Transaction evidence wins over promotional footers. A quoted discount alone is not a debit. */
+    private static final Pattern DISCOUNT_AMOUNT = p("ریال\\s+(?:تخفیف|هدیه|جایزه)\\s+(?:خرید|ویژه|برای)");
     private static boolean isCodeOrBank(String text, int promo, boolean unsubscribe) {
         if (CODE.matcher(text).find() && CODE_DIGITS.matcher(text).find()) return true;
-        if (BANK.matcher(text).find() && !(unsubscribe && promo >= 2)) return true;
+        if (WEAK_CODE.matcher(text).find() && (text.contains("ورود") || text.contains("اعتبار") || text.contains("login"))) return true;
+        if (BANK.matcher(text).find() || (WEAK_BANK.matcher(text).find() && !DISCOUNT_AMOUNT.matcher(text).find())) return true;
         return promo == 0 && (WEAK_CODE.matcher(text).find() || WEAK_BANK.matcher(text).find());
     }
 
@@ -336,8 +345,12 @@ final class Rules {
     private static final Pattern WORD_11 = Pattern.compile("(لغو|انصراف)([^\\n]{0,15}?)[ \\t]*یازده(?!\\p{L})");
 
     // Require a concrete transaction or scheduled time. An emoji does not cancel a confirmation.
+    private static final Pattern RECEIPT = p("رسید (?:خرید|پرداخت|تراکنش)\\s*[:：]?\\s*[0-9]"
+            + "|(?:نتیجه|جواب) آزمایش شما آماده|یادآوری پرداخت|مراجعه به شعبه"
+            + "|\\b(?:appointment|order|booking) (?:is |was |has been )?(?:confirmed|scheduled|delivered|shipped)\\b"
+            + "|(?:پرواز|سفر|رزرو) شما.{0,45}(?:لغو شد|تغییر کرد|تاخیر دارد)");
     private static final Pattern CONFIRMATION = p(
-            "(?:سفارش|رزرو|نوبت|پرداخت|مرسوله) شما.{0,70}?(?:(?:ثبت|تایید|تأیید|انجام|ارسال|تحویل) (?:شد|گردید)|آماده تحویل است)(?!\\p{L})"
+            "(?:سفارش|بسته|رزرو|نوبت|پرداخت|مرسوله) شما.{0,70}?(?:(?:ثبت|تایید|تأیید|انجام|ارسال|تحویل) (?:شد|گردید)|آماده تحویل است)(?!\\p{L})"
             + "|(?:وقت ویزیت|نوبت (?:شما|پزشک|ویزیت)).{0,45}?ساعت\\s*[:：]?\\s*[0-9]{1,2}(?![0-9])");
 
     /** What a service text is about, together with "شما" ("سفارش شما", "بیمه نامه شخص ثالث شما"). */
@@ -636,16 +649,32 @@ final class Rules {
      * One of the words is in the text at the start of a word ("وام" is found in "وام" and "وامی", but not in
      * "اقوام"); a number not inside a longer number ("11" is found in "لغو11", not in "481123").
      */
+    // A literal matches complete words. Wildcards are accepted only at the two edges.
     static boolean containsAny(String text, List<String> words) {
-        for (String w : words) {
+        for (String pattern : words) {
+            if (pattern.startsWith("^") || pattern.startsWith("$")) {
+                if (pattern.length()>1 && (pattern.charAt(0)=='^'?text.startsWith(pattern.substring(1)):text.endsWith(pattern.substring(1)))) return true;
+                continue;
+            }
+            if (pattern.startsWith("=")) {
+                if (pattern.length() > 1 && text.equals(pattern.substring(1))) return true;
+                continue;
+            }
+            boolean left = pattern.startsWith("*"), right = pattern.endsWith("*");
+            if (pattern.length() <= (left ? 1 : 0) + (right ? 1 : 0)) continue;
+            String w = pattern.substring(left ? 1 : 0, pattern.length() - (right ? 1 : 0));
             for (int i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) {
-                if (i == 0) return true;
-                char before = text.charAt(i - 1), first = w.charAt(0);
-                // a word does not start inside another word; a number not inside another number ("11" in "لغو11" is fine)
-                if (Character.isLetter(first) ? !Character.isLetter(before) : !Character.isDigit(first) || !Character.isDigit(before)) return true;
+                int end = i + w.length();
+                if (!left && i > 0 && joined(text.charAt(i-1), w.charAt(0))) continue;
+                if (!right && end < text.length() && joined(w.charAt(w.length()-1), text.charAt(end))) continue;
+                return true;
             }
         }
         return false;
+    }
+
+    private static boolean joined(char a, char b) {
+        return Character.isLetter(a) && Character.isLetter(b) || Character.isDigit(a) && Character.isDigit(b);
     }
 
     private static Verdict keep(Reason r) {

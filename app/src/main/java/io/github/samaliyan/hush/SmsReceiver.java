@@ -54,10 +54,16 @@ public final class SmsReceiver extends BroadcastReceiver {
         String sim = Lang.sim(t, sub) + "\n";
         boolean excluded = prefs.protectedSims().contains(sub);
         SmsStore.Contact contact = store.contact(sender);
+        prefs.arrival(sender,body);
         vault.record("received");
         Rules.Assessment decision = prefs.assess(prefs.rules(), vault, sender, body,
-                contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED);
+                contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED, sub);
         Rules.Verdict v = decision.verdict;
+        if (prefs.trial()) {
+            if (prefs.soundForReal()) Alert.play(c);
+            SweepJob.scheduleFollowUps(c);
+            return;
+        }
         boolean unsure = v.remove && Cleaner.contactProtects(contact, v, sender);
         if (prefs.enabled() && !excluded && decision.action == Rules.Action.REVIEW && store.canWrite()) {
             vault.log(t.getString(R.string.review_event, from), sim + t.getString(R.string.points, decision.score, decision.adjustment), false);
@@ -71,7 +77,7 @@ public final class SmsReceiver extends BroadcastReceiver {
             String why = !v.remove ? t.getString(Lang.reason(v.reason))
                     : excluded ? t.getString(R.string.sim_kept) : unsure ? t.getString(R.string.why_no_contacts) : t.getString(R.string.why_paused);
             boolean fraud = v.reason == Rules.Reason.SUSPICIOUS;
-            vault.log(t.getString(R.string.log_kept, from), sim + keptText(t, v.reason, body) + "\n" + t.getString(R.string.log_why, why), fraud);
+            vault.log(t.getString(R.string.log_kept, from), sim + t.getString(R.string.log_why, why), fraud);
             if (fraud) Notices.suspicious(c, from);
             if (prefs.soundForReal()) Alert.play(c);
             return;
@@ -84,7 +90,7 @@ public final class SmsReceiver extends BroadcastReceiver {
             if (prefs.soundForReal()) Alert.play(c);
             return;
         }
-        vault.log(t.getString(R.string.log_ad, from), sim + t.getString(R.string.points, decision.score, decision.adjustment) + "\n" + snippet(body) + "\n" + t.getString(R.string.log_why, t.getString(Lang.reason(v.reason))), false);
+        vault.log(t.getString(R.string.log_ad, from), sim + t.getString(R.string.points, decision.score, decision.adjustment) + "\n" + t.getString(R.string.log_why, t.getString(Lang.reason(v.reason))), false);
         // Its notification is taken away by the pass that really removes it, never before.
         String want = Rules.normalizeText(body);
         long start = System.currentTimeMillis(), end = start + WAIT_MS;
@@ -104,23 +110,6 @@ public final class SmsReceiver extends BroadcastReceiver {
         SweepJob.scheduleFollowUps(c);
     }
 
-    /** What the Activity screen shows of a kept text: nothing of codes, bank texts and people's texts. */
-    private static String keptText(Context t, Rules.Reason why, String body) {
-        switch (why) {
-            case CODE_OR_BANK:
-            case CONTACT:
-            case ALLOWED_SENDER:
-                return t.getString(R.string.log_text_private);
-            default:
-                return maskDigits(snippet(body));
-        }
-    }
-
-    /** Numbers of three and more digits may be a code or an amount the rules did not recognise. */
-    static String maskDigits(String s) {
-        return s.replaceAll("\\p{Nd}(?:[,٬.]?\\p{Nd}){2,}", "•••");
-    }
-
     /** Why the text was not found: is there a stored text from this sender, and what do the rules say about it? */
     private static String explainMissing(Context c, Context t, String sender) {
         String num = Rules.normalizeNumber(sender);
@@ -134,12 +123,6 @@ public final class SmsReceiver extends BroadcastReceiver {
             return t.getString(R.string.miss_different, t.getString(Lang.reason(v.reason)));
         }
         return t.getString(R.string.miss_not_there);
-    }
-
-    static String snippet(String body) {
-        if (body == null) return "";
-        String t = body.replaceAll("\\s+", " ").trim();
-        return t.length() > 90 ? t.substring(0, 90) + "…" : t;
     }
 
     private static boolean contains(java.util.List<String> bodies, String want) {

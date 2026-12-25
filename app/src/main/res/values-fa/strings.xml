@@ -43,7 +43,6 @@
     <string name="state_active_detail">پیامک‌های تبلیغاتی هنگام رسیدن حذف می‌شوند. پیامک‌های قبلی می‌مانند تا خودتان از «پاک‌سازی پیامک‌های قدیمی» استفاده کنید.</string>
     <string name="stat_today">امروز</string>
     <string name="stat_week">۷ روز اخیر</string>
-    <string name="stat_total">کل</string>
     <string name="refused_text">گوشی با وجود داشتن اجازه، حذف یک پیامک را رد کرد. لطفاً مدل گوشی و نسخهٔ اندروید را به سازنده بگویید.</string>
     <string name="missing_text">Hush پیامک تبلیغاتی پیدا کرد ولی نتوانست حذف کند، چون اجازهٔ حذف داده نشده است. مرحلهٔ «اجازهٔ حذف» را کامل کنید.</string>
     <string name="sec_setup">راه‌اندازی</string>
@@ -137,7 +136,6 @@
     <string name="activity_none">هنوز چیزی نیست. پیامک‌های جدید اینجا دیده می‌شوند.</string>
     <string name="clear_list">پاک کردن فهرست</string>
     <string name="clear_list_ask">فهرست فعالیت پاک شود؟</string>
-    <string name="rules_intro">فهرست‌های شما اولویت دارند: قاعدهٔ مسدودی حتی پیامکی شبیه کد ورود یا بانک را حذف می‌کند. قواعد برای پیامک‌های بعد از این هستند؛ برای قبلی‌ها از «پاک‌سازی پیامک‌های قدیمی» استفاده کنید.</string>
     <string name="block_senders">فرستنده‌های مسدود</string>
     <string name="block_senders_hint">یک شماره، ابتدای شماره (مثلاً ۰۹۳۵) یا نام فرستنده.</string>
     <string name="block_words">واژه‌های مسدود</string>
@@ -325,7 +323,6 @@
     <string name="default_scores">امتیازهای پیش‌فرض</string>
     <string name="custom_guide">فرستنده و واژه‌های مجاز، مسدود یا نیازمند بررسی</string>
     <string name="learn_local">یادگیری آفلاین</string>
-    <string name="learn_guide">هر حذف تأییدشده در قرنطینه ۱۰ امتیاز به پیامک‌های مشابه همان فرستنده اضافه می‌کند. نگهداری یا بازگردانی ۱۰ امتیاز کم می‌کند. سقف تغییر در هر جهت ۳۰ است. فقط اثر انگشت الگوها و رأی‌ها روی دستگاه ذخیره می‌شوند. خاموش کردن، یادگیری و اثر آن را متوقف می‌کند.</string>
     <string name="pattern_count">الگوهای آموخته‌شده · %1$d</string>
     <string name="reset_learning">پاک کردن یادگیری</string>
     <string name="forget_hint">همهٔ الگوهای یادگیری پاک شوند؟ قوانین، پیامک‌ها و قرنطینه باقی می‌مانند.</string>
@@ -345,4 +342,74 @@
     <string name="reason_stats">دلایل حذف</string>
     <string name="clear_stats">پاک کردن آمار</string>
     <string name="clear_stats_hint">آمار همهٔ روزها پاک شود؟ پیامک‌ها، یادگیری و گزارش فعالیت باقی می‌مانند.</string>
+    <string name="trial">حالت آزمایشی</string>
+    <string name="trial_live">بررسی پیامک‌های جدید بدون حذف</string>
+    <string name="trial_done">آزمایش تمام شد. تا زمان خروج، حذف خاموش است.</string>
+    <string name="trial_hint">فیلتر را بدون حذف پیامک‌ها آزمایش کنید.</string>
+    <string name="trial_results">مشاهدهٔ نتایج آزمایش</string>
+    <string name="trial_safe">در حالت آزمایشی پیامکی حذف نمی‌شود. برای ثبت نتیجه، بررسی خودکار را روشن نگه دارید. پیامک‌های آزمایش در صندوق می‌مانند.</string>
+    <string name="trial_start">شروع آزمایش</string>
+    <string name="trial_exit">خروج از حالت آزمایشی</string>
+    <string name="trial_exit_hint">نتایج آزمایش پاک شوند و تنظیمات عادی فقط برای پیامک‌های بعدی اعمال شوند؟</string>
+    <string name="reload">تازه‌سازی</string>
+    <string name="review_alert">اعلان قرنطینه</string>
+    <string name="alert_guide">وقتی مورد جدیدی اضافه شد بدون نمایش متن خبر بده.</string>
+    <string name="new_pending">یک پیامک منتظر بررسی شماست.</string>
+    <string name="word_help">نوع تطبیق را با دکمهٔ زیر کادر انتخاب کنید.</string>
+    <string name="explain">جزئیات امتیاز فعلی</string>
+    <string name="component">%1$s  %2$+d</string>
+    <string name="totals">مجموع خام %1$d · نهایی %2$d از ۱۰۰</string>
+    <string name="direct_rule">نشانهٔ امتیازدار وجود ندارد یا یک قاعدهٔ اولویت‌دار اعمال شده است.</string>
+    <string name="manage_learning">مدیریت یادگیری</string>
+    <string name="decay_hint">اعتبار رأی‌ها پس از ۳۰، ۶۰ و ۹۰ روز کمتر می‌شود و بعد از ۱۸۰ روز از بین می‌رود. برای حذف مبتنی بر یادگیری حداقل سه رأی مثبت خالص و نشانه‌های تبلیغ لازم است. شناسهٔ کوتاه الگوها را بدون ذخیرهٔ متن متمایز می‌کند.</string>
+    <string name="split_sim">یادگیری جداگانه برای هر سیم‌کارت</string>
+    <string name="split_hint">فقط الگوهای یادگرفته‌شده در حالت انتخابی استفاده می‌شوند.</string>
+    <string name="legacy_pattern">الگوی قدیمی · غیرفعال</string>
+    <string name="learning_info">رأی‌ها %1$d · اثر %2$+d · %3$s</string>
+    <string name="adjust">تنظیم الگو</string>
+    <string name="vote_keep">رأی به نگهداری</string>
+    <string name="vote_remove">رأی به حذف</string>
+    <string name="mute_sender">توقف یادگیری برای این فرستنده</string>
+    <string name="unmute_sender">ادامهٔ یادگیری برای این فرستنده</string>
+    <string name="forget_one">فراموش کردن این الگو</string>
+    <string name="scan_more">بررسی سایر پیامک‌ها</string>
+    <string name="scan_counts">نیازمند بررسی %1$d · نگهداری %2$d</string>
+    <string name="queue_one">نمایش در قرنطینه</string>
+    <string name="tools">جست‌وجو، فیلتر و انتخاب</string>
+    <string name="batch_keep">نگهداری انتخاب‌شده‌ها (%1$d)</string>
+    <string name="batch_remove">حذف انتخاب‌شده‌ها (%1$d)</string>
+    <string name="batch_note">این پیامک‌ها نگهداری و از صف بررسی خارج شوند؟</string>
+    <string name="batch_result">انجام شد %1$d · ناموفق %2$d</string>
+    <string name="similar">پیامک‌های مشابه</string>
+    <string name="sender_tools">قواعد فرستنده و پیامک‌های مشابه</string>
+    <string name="sender_future">این قاعده برای پیامک‌های بعدی %1$s اعمال شود؟ موارد فعلی در صف می‌مانند. مسدودی شماره با پیش‌شماره هم تطبیق دارد. قواعد مجاز اولویت دارند.</string>
+    <string name="rules_intro">مخاطبان، کدهای ورود و تراکنش‌های بانکی حتی در برابر قواعد مسدودسازی محافظت می‌شوند. تغییرها برای پیامک‌های بعدی هستند.</string>
+    <string name="stat_total">در سطل</string>
+    <string name="learn_guide">الگوها با فرستنده، متن و دامنه تفکیک می‌شوند. حذف ۱۰ امتیاز اضافه می‌کند و نگهداری یا بازگردانی ۱۰ امتیاز کم می‌کند. فقط فرستنده، دامنه‌ها، اثر انگشت الگو و اطلاعات رأی در دستگاه برای یادگیری ثبت می‌شوند.</string>
+    <string-array name="components">
+        <item>کد لغو</item>
+        <item>خط انبوه</item>
+        <item>پیشنهادها</item>
+        <item>لینک</item>
+        <item>ایموجی</item>
+        <item>دعوت مستقیم</item>
+        <item>حداقل فیلتر هوشمند</item>
+        <item>یادگیری</item>
+    </string-array>
+    <string-array name="review_tools">
+        <item>جست‌وجوی متن یا فرستنده</item>
+        <item>حداقل امتیاز</item>
+        <item>سیم‌کارت</item>
+        <item>ابتدا قدیمی‌ترین</item>
+        <item>ابتدا بیشترین امتیاز</item>
+        <item>انتخاب تمام نتایج فیلتر</item>
+        <item>پاک کردن فیلتر و انتخاب</item>
+    </string-array>
+    <string-array name="match_modes">
+        <item>کلمهٔ کامل</item>
+        <item>شامل عبارت</item>
+        <item>شروع با عبارت</item>
+        <item>پایان با عبارت</item>
+        <item>متن دقیق پیامک</item>
+    </string-array>
 </resources>

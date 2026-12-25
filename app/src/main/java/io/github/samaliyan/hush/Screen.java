@@ -102,6 +102,27 @@ abstract class Screen extends Activity {
                 && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
     }
 
+    void explain(Rules.Assessment a) {
+        String[] parts = getResources().getStringArray(R.array.components);
+        StringBuilder text=new StringBuilder();
+        for(int i=0;i<a.parts.length;i++) if(a.parts[i]!=0)
+            text.append(getString(R.string.component,parts[i],a.parts[i])).append("\n");
+        if(text.length()==0) text.append(getString(R.string.direct_rule)).append("\n");
+        text.append(getString(R.string.totals,a.raw,a.score)).append("\n")
+                .append(getString(Lang.reason(a.verdict.reason))).append("\n");
+        Prefs p=new Prefs(this);
+        text.append(getString(R.string.bands,p.reviewAt(),p.removeAt()));
+        new android.app.AlertDialog.Builder(this,ui.dialogTheme()).setTitle(R.string.explain)
+                .setMessage(text).setPositiveButton(android.R.string.ok,null).show();
+    }
+
+    void explain(SmsStore.Msg m) {
+        Prefs p=new Prefs(this);
+        SmsStore.Contact contact=new SmsStore(this).contact(m.sender);
+        explain(p.assess(p.rules(),Vault.get(this),m.sender,m.body,
+                contact==SmsStore.Contact.YES || contact==SmsStore.Contact.FAILED,m.sub));
+    }
+
     String date(String pattern, long t) {
         android.icu.util.ULocale l = Lang.persian(this) ? new android.icu.util.ULocale("fa_IR@calendar=persian") : android.icu.util.ULocale.ENGLISH;
         return new android.icu.text.SimpleDateFormat(pattern, l).format(new java.util.Date(t));

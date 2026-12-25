@@ -35,7 +35,14 @@ public final class PersonalActivity extends Screen {
                             vault.forget();
                             rebuild();
                         }).setNegativeButton(R.string.cancel, null).show()), ui.matchWrap(12));
+        learning.addView(ui.row(getString(R.string.manage_learning),null,null,
+                v -> startActivity(new Intent(this,LearningActivity.class))));
         content.addView(learning, ui.matchWrap(14));
+        content.addView(ui.switchRow(getString(R.string.review_alert),getString(R.string.alert_guide),p.reviewAlert(),(b,on)->{
+            p.reviewAlert(on);
+            if(on && android.os.Build.VERSION.SDK_INT>=33 && !Notices.allowed(this))
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},30);
+        }));
         content.addView(ui.button(getString(R.string.lab),
                 v -> startActivity(new Intent(this, RulesActivity.class).putExtra("lab", true))), ui.matchWrap(16));
     }

@@ -58,10 +58,12 @@ public final class RulesActivity extends Screen {
         TextView score = ui.text("", 15, ui.accent, Ui.MEDIUM);
         TextView signals = ui.text("", 14, ui.sub, Ui.REGULAR);
         TextView compare = ui.text("", 14, ui.text, Ui.REGULAR);
+        final Rules.Assessment[] current = new Rules.Assessment[1];
         Runnable check = () -> {
             testSender = sender.getText().toString();
             testBody = body.getText().toString();
             if (testSender.trim().isEmpty() && testBody.trim().isEmpty()) {
+                current[0]=null;
                 answer.setText("");
                 score.setText("");
                 signals.setText("");
@@ -78,6 +80,7 @@ public final class RulesActivity extends Screen {
                 boolean remove = v.remove && !protectedContact;
                 String verdict = getString(assessment.action == Rules.Action.REVIEW ? R.string.review_label : remove ? R.string.verdict_removed : R.string.verdict_kept);
                 if (level == prefs.sensitivity()) {
+                    current[0]=assessment;
                     score.setText(getString(R.string.points, assessment.score, assessment.adjustment));
                     answer.setTextColor(remove ? ui.danger : ui.good);
                     String reason = getString(protectedContact ? R.string.why_no_contacts : Lang.reason(v.reason));
@@ -120,6 +123,9 @@ public final class RulesActivity extends Screen {
             body.setText("");
             sender.requestFocus();
         }), ui.matchWrap(8));
+        t.addView(ui.softButton(getString(R.string.explain), v -> {
+            if(current[0]!=null) explain(current[0]);
+        }),ui.matchWrap(8));
         content.addView(t);
     }
 
@@ -127,7 +133,7 @@ public final class RulesActivity extends Screen {
         content.addView(ui.section(title));
         LinearLayout c = ui.card();
         c.setPaddingRelative(ui.dp(16), ui.dp(10), ui.dp(10), ui.dp(12));
-        TextView h = ui.text(hint, 13, ui.sub, Ui.REGULAR);
+        TextView h = ui.text(numbers ? hint : hint+" "+getString(R.string.word_help), 13, ui.sub, Ui.REGULAR);
         h.setPadding(0, 0, 0, ui.dp(6));
         c.addView(h);
         List<String> items = get.get(prefs);
@@ -156,11 +162,19 @@ public final class RulesActivity extends Screen {
         add.setGravity(Gravity.CENTER_VERTICAL);
         add.setPaddingRelative(0, ui.dp(6), ui.dp(6), 0);
         EditText f = field(getString(numbers ? R.string.add_sender : R.string.add_word), "", LINE);
+        final int[] mode={0};
+        String[] labels=getResources().getStringArray(R.array.match_modes);
         TextView b = ui.softButton(getString(R.string.add), null);
         Runnable doAdd = () -> {
             String s = f.getText().toString().trim();
             if (s.isEmpty()) return;
             List<String> now = get.get(prefs);
+            if(!numbers) {
+                if(mode[0]==1) s="*"+s+"*";
+                if(mode[0]==2) s="^"+s;
+                if(mode[0]==3) s="$"+s;
+                if(mode[0]==4) s="="+s;
+            }
             if (!now.contains(s)) now.add(s);
             fromNow();              // first: a new rule never removes texts that are already on the phone
             set.set(prefs, now);
@@ -179,6 +193,12 @@ public final class RulesActivity extends Screen {
         lp.setMarginStart(ui.dp(10));
         add.addView(b, lp);
         c.addView(add);
+        if(!numbers) {
+            TextView select=ui.softButton(labels[0],null);
+            select.setOnClickListener(v->new android.app.AlertDialog.Builder(this,ui.dialogTheme())
+                    .setItems(labels,(d,i)->{mode[0]=i;select.setText(labels[i]);}).show());
+            c.addView(select);
+        }
         content.addView(c);
     }
 

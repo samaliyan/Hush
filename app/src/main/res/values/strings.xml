@@ -44,7 +44,6 @@
     <string name="state_active_detail">Advertising texts are removed as they arrive. Texts that were already here stay until you use “Clean up old texts”.</string>
     <string name="stat_today">Today</string>
     <string name="stat_week">Last 7 days</string>
-    <string name="stat_total">Total</string>
     <string name="refused_text">Your phone refused to remove a text even though Hush has the permission. Please tell the developer which phone and Android version you use.</string>
     <string name="missing_text">Hush found advertising texts but could not remove them: the permission to remove is missing. Finish “Permission to remove” below.</string>
     <string name="sec_setup">Setup</string>
@@ -138,7 +137,6 @@
     <string name="activity_none">Nothing yet. New texts show up here as they arrive.</string>
     <string name="clear_list">Clear the list</string>
     <string name="clear_list_ask">Clear the activity list?</string>
-    <string name="rules_intro">Your lists come first: a Block rule removes a text even if it looks like a login code or bank text. Rules apply to texts that arrive from now on; for older ones use “Clean up old texts”.</string>
     <string name="block_senders">Block senders</string>
     <string name="block_senders_hint">A number, the start of a number (for example 0935), or a sender name.</string>
     <string name="block_words">Block words</string>
@@ -326,7 +324,6 @@
     <string name="default_scores">Use default scores</string>
     <string name="custom_guide">Allow, block or send matching words to review.</string>
     <string name="learn_local">Offline learning</string>
-    <string name="learn_guide">Each removal you confirm in quarantine adds 10 points to similar texts from that sender. Keeping or restoring one subtracts 10. The limit is 30 either way. Only pattern hashes and votes stay on this device. Turning this off stops both learning and its effects.</string>
     <string name="pattern_count">Learned patterns · %1$d</string>
     <string name="reset_learning">Reset learning</string>
     <string name="forget_hint">Forget all learned patterns? Your rules, messages and queue will stay.</string>
@@ -346,4 +343,74 @@
     <string name="reason_stats">Reasons for removal</string>
     <string name="clear_stats">Clear statistics</string>
     <string name="clear_stats_hint">Clear all daily counts? Messages, learning and the activity log stay.</string>
+    <string name="trial">Dry run</string>
+    <string name="trial_live">Previewing new texts without deleting them</string>
+    <string name="trial_done">Trial finished. Removal stays off until you exit.</string>
+    <string name="trial_hint">Test the filter without removing texts.</string>
+    <string name="trial_results">View trial results</string>
+    <string name="trial_safe">No texts are removed during a trial. Keep automatic checks on to collect results. Sampled texts remain in the inbox.</string>
+    <string name="trial_start">Start dry run</string>
+    <string name="trial_exit">End dry run</string>
+    <string name="trial_exit_hint">Discard trial results and return to normal settings for future messages only?</string>
+    <string name="reload">Refresh</string>
+    <string name="review_alert">Quarantine notifications</string>
+    <string name="alert_guide">Notify me of new items without showing their text.</string>
+    <string name="new_pending">A text is waiting for review.</string>
+    <string name="word_help">Use the button below the field to choose how to match.</string>
+    <string name="explain">Explain current score</string>
+    <string name="component">%1$s  %2$+d</string>
+    <string name="totals">Raw %1$d · Final %2$d/100</string>
+    <string name="direct_rule">No weighted signals or a priority rule applied.</string>
+    <string name="manage_learning">Manage learning</string>
+    <string name="decay_hint">Votes lose weight after 30, 60 and 90 days and expire after 180. Learning alone requires three net positive votes and other advertising evidence. The short identifier distinguishes patterns without saving the message.</string>
+    <string name="split_sim">Separate learning by SIM</string>
+    <string name="split_hint">Only use patterns learned in the selected mode.</string>
+    <string name="legacy_pattern">Older pattern · inactive</string>
+    <string name="learning_info">Votes %1$d · Adjustment %2$+d · %3$s</string>
+    <string name="adjust">Manage pattern</string>
+    <string name="vote_keep">Vote to keep</string>
+    <string name="vote_remove">Vote to remove</string>
+    <string name="mute_sender">Pause learning for this sender</string>
+    <string name="unmute_sender">Resume learning for this sender</string>
+    <string name="forget_one">Forget this pattern</string>
+    <string name="scan_more">Inspect other texts</string>
+    <string name="scan_counts">For review %1$d · Kept %2$d</string>
+    <string name="queue_one">Open in quarantine</string>
+    <string name="tools">Search, filter and select</string>
+    <string name="batch_keep">Keep selected (%1$d)</string>
+    <string name="batch_remove">Remove selected (%1$d)</string>
+    <string name="batch_note">Keep these messages and close their reviews?</string>
+    <string name="batch_result">Completed %1$d · Failed %2$d</string>
+    <string name="similar">Show similar texts</string>
+    <string name="sender_tools">Sender rules and similar texts</string>
+    <string name="sender_future">Apply this rule to future texts from %1$s? Existing reviews stay pending. Blocked numbers match prefixes. Allow rules take priority.</string>
+    <string name="rules_intro">Contacts, verified codes and bank transactions are protected even against block rules. Rules affect future messages.</string>
+    <string name="stat_total">In trash</string>
+    <string name="learn_guide">Similar messages are grouped by sender, wording and domain. Removal adds 10 points. Keeping or restoring subtracts 10. Only sender, domains, pattern hashes and vote metadata are kept locally for learning.</string>
+    <string-array name="components">
+        <item>Unsubscribe code</item>
+        <item>Bulk line</item>
+        <item>Offers</item>
+        <item>Link</item>
+        <item>Emojis</item>
+        <item>Direct pitch</item>
+        <item>Smart minimum</item>
+        <item>Learning</item>
+    </string-array>
+    <string-array name="review_tools">
+        <item>Search texts or senders</item>
+        <item>Minimum score</item>
+        <item>SIM</item>
+        <item>Oldest first</item>
+        <item>Highest score first</item>
+        <item>Select all filtered items</item>
+        <item>Reset filters and selection</item>
+    </string-array>
+    <string-array name="match_modes">
+        <item>Whole word</item>
+        <item>Contains</item>
+        <item>Starts with</item>
+        <item>Ends with</item>
+        <item>Exact message</item>
+    </string-array>
 </resources>

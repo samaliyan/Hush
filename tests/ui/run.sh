@@ -69,6 +69,28 @@ expect_kept() {
   inbox | grep -qF -- "$1" && log "ok: kept '$1'" || fail "'$1' was removed (should be kept)"
 }
 
+if [ "$API" -eq 29 ]; then
+  set -e
+  adb install -r "$APK"
+  adb shell pm grant "$PKG" android.permission.READ_SMS
+  adb shell pm grant "$PKG" android.permission.RECEIVE_SMS
+  adb shell appops set "$PKG" WRITE_SMS allow
+  open_app
+  shot api29_home
+  expect "Hush"
+  scroll_to "Quarantine"
+  tap "Quarantine"
+  wait_for "Search, filter and select" "" 10
+  shot api29_queue
+  back
+  scroll_top
+  scroll_to "Dry run"
+  tap "Dry run"
+  expect "Start dry run"
+  shot api29_dry_run
+  log "API 29 smoke checks complete"
+  exit "$FAILS"
+fi
 log "API $API"
 adb install -r "$APK" || { echo "install failed"; exit 1; }
 adb logcat -c
@@ -420,6 +442,48 @@ tap "30 days"
 expect "30 days"
 shot 18f_stats
 back
+
+# 11c. Dry-run decisions cannot remove real rows or replay them on exit.
+open_app; scroll_top
+scroll_to "Dry run"
+tap "Dry run"
+tap "Start dry run"
+tap "24 hours"
+send 30006789 "Dry run sale"
+expect_kept "Dry run sale"
+back
+adb shell input keyevent HOME
+open_app; scroll_top
+scroll_to "Dry run"
+tap "Dry run"
+tap "Refresh"
+wait_for "Dry run sale" "Dry run sale" 10
+shot 18g_trial
+tap "End dry run"
+tap "Apply" "(?i)^apply$"
+back
+send 30006789 "New sale after trial"
+expect_removed "New sale after trial" 25
+expect_kept "Dry run sale"
+send 30006789 "Your verification code is 48213. Sale today"
+expect_kept "Your verification code is 48213. Sale today"
+send 30006789 "بسته شما با تخفیف ارسال شد لغو11"
+expect_kept "بسته شما با تخفیف ارسال شد"
+scroll_top
+scroll_to "Personalize detection"
+tap "Personalize detection"
+scroll_to "Manage learning"
+tap "Manage learning"
+shot 18h_learning
+expect "Manage learning"
+back; back
+scroll_top
+scroll_to "Quarantine"
+tap "Quarantine"
+wait_for "Search, filter and select" "" 10
+tap "Search, filter and select"
+expect "Highest score first"
+back; back
 
 # 12. Persian screens, right to left
 open_app; scroll_top

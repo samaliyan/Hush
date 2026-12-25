@@ -26,7 +26,7 @@ final class Prefs {
 
     long pauseUntil() { return p.getLong("pause_until", 0); }
     void pauseUntil(long until) {
-        p.edit().putLong("pause_until", until).putBoolean("enabled", true).remove("scan_before").apply();
+        p.edit().putLong("pause_start", System.currentTimeMillis()).putLong("pause_until", until).putBoolean("enabled", true).remove("scan_before").apply();
     }
 
     int retention() { return (int) p.getLong("retention_days", 7); }
@@ -53,8 +53,26 @@ final class Prefs {
         setLines("protected_sims", values);
     }
 
+    void arrival(String sender, String body) {
+        long end = pauseUntil();
+        if (end > 0 && enabled() && System.currentTimeMillis() - end < 3*86400000L) {
+            p.edit().putString("last_delivery", MessageIdentity.fingerprint(sender,body))
+                    .putLong("last_delivery_time", System.currentTimeMillis()).apply();
+        }
+    }
+
+    boolean pausedMessage(SmsStore.Msg m) {
+        long end = pauseUntil();
+        if (end <= 0 || m.date >= end) return false;
+        long start = p.getLong("pause_start",0);
+        if (start < end && m.date < start) return false;
+        long received = p.getLong("last_delivery_time",0);
+        return received < end || System.currentTimeMillis() - received > 60000
+                || !p.getString("last_delivery","").equals(MessageIdentity.fingerprint(m.sender,m.body));
+    }
+
     boolean accepts(SmsStore.Msg m) {
-        return m.date >= pauseUntil() && !protectedSims().contains(m.sub);
+        return !pausedMessage(m) && !protectedSims().contains(m.sub);
     }
 
     /** The "advertising lines" rule (1000…, 2000…, 3000…, 5000…). */
@@ -96,6 +114,22 @@ final class Prefs {
 
     List<String> reviewWords() { return lines("review_words"); }
     void setReviewWords(List<String> values) { setLines("review_words", values); }
+    long trialEnd() { return p.getLong("trial_end",0); }
+    boolean trial() { return trialEnd() != 0; }
+    boolean collecting() { return trialEnd() > System.currentTimeMillis(); }
+    void trialUntil(long end) { p.edit().putLong("trial_end",end).apply(); }
+    boolean reviewAlert() { return p.getBoolean("review_alert",false); }
+    void reviewAlert(boolean enabled) { p.edit().putBoolean("review_alert",enabled).apply(); }
+    boolean splitSim() { return p.getBoolean("split_learning",false); }
+    void splitSim(boolean enabled) { p.edit().putBoolean("split_learning",enabled).apply(); }
+    boolean muted(String sender) { return p.getBoolean("muted_"+MessageIdentity.fingerprint(sender,""),false); }
+    void mute(String sender, boolean value) { p.edit().putBoolean("muted_"+MessageIdentity.fingerprint(sender,""),value).apply(); }
+    void voteSender(String sender, boolean allow) {
+        List<String> list = allow ? allowNumbers() : blockNumbers();
+        if (!list.contains(sender)) list.add(sender);
+        if (allow) setAllowNumbers(list); else setBlockNumbers(list);
+    }
+
     boolean learning() { return p.getBoolean("learning", true); }
     void learning(boolean on) { p.edit().putBoolean("learning", on).apply(); }
     int reviewAt() { return (int) p.getLong("review_at", 35); }
@@ -106,8 +140,12 @@ final class Prefs {
     }
 
     Rules.Assessment assess(Rules rules, Vault vault, String sender, String body, boolean contact) {
+        return assess(rules, vault, sender, body, contact, -1);
+    }
+
+    Rules.Assessment assess(Rules rules, Vault vault, String sender, String body, boolean contact, int sub) {
         return rules.assess(sender, body, contact, Rules.normWords(reviewWords()), reviewAt(), removeAt(),
-                () -> learning() ? vault.adjustment(sender, body) : 0);
+                () -> learning() ? vault.adjustment(sender, body, sub) : 0);
     }
 
     Rules rules() {
