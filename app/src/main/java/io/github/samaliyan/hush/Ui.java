@@ -69,7 +69,9 @@ final class Ui {
         t.setTypeface(face);
         t.setLineSpacing(dp(2), 1f);
         // a Persian sentence can begin with an English word ("Hush"): it still runs right to left
-        t.setTextDirection(View.TEXT_DIRECTION_LOCALE);
+        // (TEXT_DIRECTION_LOCALE would follow the phone's language, not the one chosen in Settings)
+        boolean rtl = ctx.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        t.setTextDirection(rtl ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
         return t;
     }
 
