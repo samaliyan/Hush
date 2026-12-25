@@ -70,15 +70,23 @@ public final class RemovedActivity extends Screen {
             }), ui.matchWrap(14));
         }
 
-        TextView clear = ui.softButton(getString(R.string.delete_copies), v -> new AlertDialog.Builder(this, ui.dialogTheme())
-                .setTitle(R.string.delete_copies_ask)
-                .setMessage(R.string.delete_copies_text)
-                .setPositiveButton(R.string.delete, (d, w) -> {
-                    Vault.get(this).clear();
-                    rebuild();
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show());
+        TextView clear = ui.softButton(getString(R.string.delete_copies), v -> {
+            long through = Cleaner.clearBoundary(vault);
+            if (through < 0) {
+                Toast.makeText(this, R.string.copies_busy, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            new AlertDialog.Builder(this, ui.dialogTheme())
+                    .setTitle(R.string.delete_copies_ask)
+                    .setMessage(R.string.delete_copies_text)
+                    .setPositiveButton(R.string.delete, (d, w) -> run(0, app -> {
+                        Cleaner.clearCopies(Vault.get(app), through);
+                        return Lang.wrap(app).getString(R.string.copies_deleted);
+                    }))
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        });
+        Ui.setBusy(clear, busy(0));
         content.addView(clear, ui.matchWrap(18));
     }
 
@@ -96,7 +104,7 @@ public final class RemovedActivity extends Screen {
                         int[] r = Restorer.batch(app, id);
                         Context t = Lang.wrap(app);
                         return t.getResources().getQuantityString(R.plurals.restored_n, r[0], r[0])
-                                + (r[1] > 0 ? " " + t.getString(R.string.restore_refused) : "");
+                                + (r[1] > 0 ? " " + t.getString(R.string.restore_failed_count, r[1]) : "");
                     }))
                     .setNegativeButton(R.string.cancel, null)
                     .show();
@@ -183,7 +191,7 @@ public final class RemovedActivity extends Screen {
             try {
                 msg = work.run(app);
             } catch (RuntimeException e) {
-                msg = Lang.wrap(app).getString(R.string.restore_refused);
+                msg = Lang.wrap(app).getString(id == 0 ? R.string.copies_error : R.string.restore_refused);
             } finally {
                 synchronized (RESTORING) {
                     RESTORING.remove(id);

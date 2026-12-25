@@ -31,7 +31,8 @@ final class SmsStore {
     static final class Msg {
         long id;
         String sender, body;
-        long date;
+        long date, sent;
+        int sub = -1, read = 1, seen = 1;
     }
 
     private final Context ctx;
@@ -100,36 +101,50 @@ final class SmsStore {
         return query(Telephony.Sms.DATE + " >= ?", new String[]{Long.toString(since)}, Telephony.Sms.DATE + " DESC", limit);
     }
 
-    /** Texts stored after {@code id} or received since {@code since}, newest first by storage order. */
-    List<Msg> after(long id, long since, int limit) {
-        return query(Telephony.Sms._ID + " > ? OR " + Telephony.Sms.DATE + " >= ?",
-                new String[]{Long.toString(id), Long.toString(since)}, Telephony.Sms._ID + " DESC", limit);
+    /** Null is an unavailable provider, distinct from an empty page. */
+    List<Msg> after(long id, long since, long before, int limit) {
+        return queryPage("(_id > ? OR date >= ?) AND _id < ?",
+                new String[]{Long.toString(id), Long.toString(since), Long.toString(before)}, "_id DESC", limit);
     }
 
-    /** The highest number of a received text (0 = none). */
+    /** -1 means the baseline could not be established. Zero is a verified empty inbox. */
     long maxId() {
-        List<Msg> l = newest(1);
-        return l.isEmpty() ? 0 : l.get(0).id;
+        if (!canRead()) return -1;
+        try (Cursor c = ctx.getContentResolver().query(INBOX, new String[]{"_id"}, null, null, "_id DESC")) {
+            if (c == null) return -1;
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        } catch (RuntimeException unavailable) {
+            return -1;
+        }
     }
 
     private List<Msg> query(String where, String[] args, String order, int limit) {
+        List<Msg> page = queryPage(where, args, order, limit);
+        return page == null ? new ArrayList<>() : page;
+    }
+
+    private List<Msg> queryPage(String where, String[] args, String order, int limit) {
+        if (!canRead()) return null;
         List<Msg> out = new ArrayList<>();
-        if (!canRead()) return out;
-        String[] cols = {Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE};
+        String[] cols = {"_id", "address", "body", "date", "date_sent", "sub_id", "read", "seen"};
         try (Cursor c = ctx.getContentResolver().query(INBOX, cols, where, args, order)) {
-            if (c == null) return out;
-            while (c.moveToNext() && out.size() < limit) {
+            if (c == null) return null;
+            while (out.size() < limit && c.moveToNext()) {
                 Msg m = new Msg();
                 m.id = c.getLong(0);
                 m.sender = c.getString(1);
                 m.body = c.getString(2);
                 m.date = c.getLong(3);
+                m.sent = c.isNull(4) ? m.date : c.getLong(4);
+                m.sub = c.isNull(5) ? -1 : c.getInt(5);
+                m.read = c.getInt(6);
+                m.seen = c.getInt(7);
                 out.add(m);
             }
-        } catch (Exception e) {
-            // provider not available (no SIM support, permission revoked meanwhile)
+            return out;
+        } catch (RuntimeException unavailable) {
+            return null;
         }
-        return out;
     }
 
     enum Deleted { REMOVED, STILL_THERE, WAS_GONE, UNKNOWN }
@@ -141,13 +156,13 @@ final class SmsStore {
      * <p>Android can remove the text and still report an error (its process may end in between), so after a
      * failure the store is asked again. UNKNOWN: it could not be asked; the caller must keep its copy.
      */
-    Deleted delete(Msg m) {
+    Deleted delete(Msg m, java.util.function.BooleanSupplier allowed) {
         // Android's message store ignores a condition on content://sms/<id>, and a condition on content://sms
         // would leave the conversation list unchanged; so the message is checked first and then removed by its
         // number (under Cleaner's lock, a few milliseconds later).
         Boolean before = exists(m);
         if (before == null) return Deleted.UNKNOWN;
-        if (!before) return Deleted.WAS_GONE;
+        if (!before || !allowed.getAsBoolean()) return Deleted.WAS_GONE;
         try {
             if (ctx.getContentResolver().delete(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)), null, null) > 0) {
                 return Deleted.REMOVED;
@@ -159,37 +174,54 @@ final class SmsStore {
         return after == null ? Deleted.UNKNOWN : after ? Deleted.STILL_THERE : Deleted.REMOVED;
     }
 
-    /** The message (same number, date and text) is still in the store; null when the store could not be asked. */
+    /** Re-read the row itself. Some providers ignore selection on an id URI. */
     private Boolean exists(Msg m) {
         try (Cursor c = ctx.getContentResolver().query(Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, Long.toString(m.id)),
-                new String[]{Telephony.Sms._ID}, same(m), sameArgs(m), null)) {
-            return c == null ? null : (Boolean) c.moveToFirst();
-        } catch (Exception e) {
+                new String[]{"_id", "date", "address", "body", "sub_id", "type"}, null, null, null)) {
+            if (c == null) return null;
+            return c.moveToFirst() && c.getLong(0) == m.id && c.getLong(1) == m.date
+                    && java.util.Objects.equals(c.getString(2), m.sender)
+                    && java.util.Objects.equals(c.getString(3), m.body)
+                    && (c.isNull(4) ? -1 : c.getInt(4)) == m.sub
+                    && c.getInt(5) == Telephony.Sms.MESSAGE_TYPE_INBOX;
+        } catch (RuntimeException unavailable) {
             return null;
         }
     }
 
-    private static String same(Msg m) {
-        return Telephony.Sms.DATE + " = ? AND " + (m.body == null ? Telephony.Sms.BODY + " IS NULL" : Telephony.Sms.BODY + " = ?");
+    boolean confirmedAbsent(long date) {
+        if (!canRead()) return false;
+        try (Cursor c = ctx.getContentResolver().query(INBOX, new String[]{"_id"}, "date=?",
+                new String[]{Long.toString(date)}, null)) {
+            return c != null && !c.moveToFirst();
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
     }
 
-    private static String[] sameArgs(Msg m) {
-        return m.body == null ? new String[]{Long.toString(m.date)} : new String[]{Long.toString(m.date), m.body};
-    }
-
-    /** Puts a removed message back into the inbox (as read). */
-    boolean restore(String sender, String body, long date) {
+    /** Do not insert on an inconclusive lookup. A previous insert may already have succeeded. */
+    boolean restore(Vault.Item i) {
         try {
+            try (Cursor c = ctx.getContentResolver().query(INBOX, new String[]{"address", "body", "sub_id"},
+                    "date = ?", new String[]{Long.toString(i.date)}, null)) {
+                if (c == null) return false;
+                while (c.moveToNext()) {
+                    if (i.sender.equals(c.isNull(0) ? "" : c.getString(0))
+                            && i.body.equals(c.isNull(1) ? "" : c.getString(1))
+                            && (i.sub < 0 || (!c.isNull(2) && c.getInt(2) == i.sub))) return true;
+                }
+            }
             ContentValues v = new ContentValues();
-            v.put(Telephony.Sms.ADDRESS, sender);
-            v.put(Telephony.Sms.BODY, body);
-            v.put(Telephony.Sms.DATE, date);
-            v.put(Telephony.Sms.DATE_SENT, date);
-            v.put(Telephony.Sms.READ, 1);
-            v.put(Telephony.Sms.SEEN, 1);
+            v.put(Telephony.Sms.ADDRESS, i.sender);
+            v.put(Telephony.Sms.BODY, i.body);
+            v.put(Telephony.Sms.DATE, i.date);
+            v.put(Telephony.Sms.DATE_SENT, i.sent);
+            if (i.sub >= 0) v.put(Telephony.Sms.SUBSCRIPTION_ID, i.sub);
+            v.put(Telephony.Sms.READ, i.read);
+            v.put(Telephony.Sms.SEEN, i.seen);
             v.put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_INBOX);
             return ctx.getContentResolver().insert(INBOX, v) != null;
-        } catch (Exception e) {
+        } catch (RuntimeException unavailable) {
             return false;
         }
     }

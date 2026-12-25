@@ -31,7 +31,6 @@ final class Restorer {
             int n = page(c, l);
             ok += n;
             failed += l.size() - n;
-            if (n == 0) break;          // Android refuses: the rest would fail too
         }
         return new int[]{ok, failed};
     }
@@ -40,25 +39,20 @@ final class Restorer {
         Prefs prefs = new Prefs(c);
         SmsStore store = new SmsStore(c);
         Vault vault = Vault.get(c);
-        java.util.Set<String> had = prefs.restored();
-        List<String> keys = new ArrayList<>(), undo = new ArrayList<>();
-        for (Vault.Item i : items) keys.add(Prefs.key(i.sender, i.body));
-        prefs.addRestored(keys);        // remembered first, so no pass removes them again
         int ok = 0;
-        for (int n = 0; n < items.size(); n++) {
-            Vault.Item i = items.get(n);
-            // put back first, then take the copy out: the text is never in neither place
-            if (store.restore(i.sender, i.body, i.date)) {
-                vault.delete(i.id);
-                had.add(keys.get(n));
-                ok++;
-            } else {
-                undo.add(keys.get(n));
+        for (Vault.Item i : items) {
+            Cleaner.LOCK.lock();
+            try {
+                if (!vault.contains(i.id)) continue;
+                vault.protect(i);
+                if (store.restore(i) && vault.delete(i.id)) {
+                    prefs.addRemoved(-1);
+                    ok++;
+                }
+            } finally {
+                Cleaner.LOCK.unlock();
             }
         }
-        undo.removeAll(had);
-        if (!undo.isEmpty()) prefs.removeRestored(undo);
-        if (ok > 0) prefs.addRemoved(-ok);      // the counters count texts that stayed removed
         return ok;
     }
 }

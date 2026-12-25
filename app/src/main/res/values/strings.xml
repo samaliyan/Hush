@@ -127,7 +127,11 @@
     <string name="restore_missing_text">Putting a text back needs the same permission as removing it.</string>
     <string name="never_from">Never remove texts from %1$s</string>
     <string name="restore_ask">Restore this text?</string>
-    <string name="restore_ask_text">It goes back into %1$s as a read text. It may take a moment to appear there.</string>
+    <string name="copies_busy">Messages are being processed. Try again shortly.</string>
+    <string name="copies_error">Could not delete the copies.</string>
+    <string name="copies_deleted">Copies deleted</string>
+    <string name="restore_failed_count">Could not restore %1$d.</string>
+    <string name="restore_ask_text">It goes back into %1$s. It may take a moment to appear there.</string>
     <string name="restored">Restored</string>
     <string name="restore_refused">Android did not allow putting it back.</string>
     <string name="activity_intro">Every text Hush checked, and what it did. Kept on this phone only (last %1$d entries, at most 30 days). Login codes, bank texts and texts from contacts are not written here.</string>
@@ -162,7 +166,6 @@
     <string name="why_ad_line">Advertising from a bulk line</string>
     <string name="why_ad_content">Reads like advertising (offers, links)</string>
     <string name="why_none">No rule matched</string>
-    <string name="why_restored">You restored this text before</string>
     <string name="why_no_contacts">Could be from a friend: Hush has no access to contacts</string>
     <string name="why_paused">Removing is paused</string>
     <string name="log_why">Why: %1$s</string>

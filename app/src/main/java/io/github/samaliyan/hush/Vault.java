@@ -20,7 +20,8 @@ final class Vault extends SQLiteOpenHelper {
     static final class Item {
         long id;
         String sender, body, reason;
-        long date, removedAt;
+        long date, removedAt, sent;
+        int sub, read, seen;
     }
 
     private static Vault instance;
@@ -31,7 +32,7 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     private Vault(Context c) {
-        super(c, "vault.db", null, 3);
+        super(c, "vault.db", null, 4);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
@@ -40,6 +41,7 @@ final class Vault extends SQLiteOpenHelper {
                 + " batch INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX removed_at ON removed(removed_at)");
         createActivity(db);
+        upgradeCopies(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
@@ -49,6 +51,17 @@ final class Vault extends SQLiteOpenHelper {
             // up to 1.5 this list held the start of every kept text, login codes and bank texts included
             db.execSQL("DELETE FROM activity");
         }
+        if (oldV < 4) upgradeCopies(db);
+    }
+
+    private static void upgradeCopies(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE removed ADD COLUMN sent INTEGER");
+        db.execSQL("ALTER TABLE removed ADD COLUMN sub INTEGER NOT NULL DEFAULT -1");
+        db.execSQL("ALTER TABLE removed ADD COLUMN was_read INTEGER NOT NULL DEFAULT 1");
+        db.execSQL("ALTER TABLE removed ADD COLUMN seen INTEGER NOT NULL DEFAULT 1");
+        db.execSQL("CREATE INDEX copy_date ON removed(date)");
+        db.execSQL("CREATE TABLE protected_sms (date INTEGER, fingerprint TEXT, sub INTEGER,"
+                + " PRIMARY KEY(date,fingerprint,sub))");
     }
 
     private static void createActivity(SQLiteDatabase db) {
@@ -109,28 +122,78 @@ final class Vault extends SQLiteOpenHelper {
      * @throws RuntimeException when the copy could not be written (storage full, database broken): the caller
      *                          must then not remove the text
      */
-    long add(String sender, String body, long date, String reason, long batch) {
+    long add(SmsStore.Msg m, String reason, long batch) {
         ContentValues v = new ContentValues();
-        v.put("sender", sender == null ? "" : sender);
-        v.put("body", body == null ? "" : body);
-        v.put("date", date);
+        v.put("sender", m.sender == null ? "" : m.sender);
+        v.put("body", m.body == null ? "" : m.body);
+        v.put("date", m.date);
+        v.put("sent", m.sent);
+        v.put("sub", m.sub);
+        v.put("was_read", m.read);
+        v.put("seen", m.seen);
         v.put("reason", reason);
         v.put("removed_at", System.currentTimeMillis());
         v.put("batch", batch);
         return getWritableDatabase().insertOrThrow("removed", null, v);
     }
 
-    /** A copy of exactly this text that is already here (from an attempt that did not finish), or -1. */
-    long find(String sender, String body, long date) {
-        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id"}, "date = ? AND sender = ? AND body = ?",
-                new String[]{Long.toString(date), sender == null ? "" : sender, body == null ? "" : body}, null, null, null, "1")) {
+    long find(SmsStore.Msg m) {
+        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id"},
+                "date = ? AND sender = ? AND body = ? AND sub = ?",
+                new String[]{Long.toString(m.date), m.sender == null ? "" : m.sender,
+                        m.body == null ? "" : m.body, Integer.toString(m.sub)}, null, null, null, "1")) {
             return c.moveToFirst() ? c.getLong(0) : -1;
         }
     }
 
+    boolean contains(long id) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM removed WHERE _id=?",
+                new String[]{Long.toString(id)})) {
+            return c.moveToFirst();
+        }
+    }
+
+    // Commit protection before writing to the external provider, even if the process dies mid-restore.
+    void protect(Item i) {
+        getWritableDatabase().execSQL("INSERT OR IGNORE INTO protected_sms(date,fingerprint,sub) VALUES(?,?,?)",
+                new Object[]{i.date, MessageIdentity.fingerprint(i.sender, i.body), i.sub});
+    }
+
+    boolean protectedSms(SmsStore.Msg m) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT fingerprint FROM protected_sms WHERE date=? AND (sub=-1 OR sub=?)",
+                new String[]{Long.toString(m.date), Integer.toString(m.sub)})) {
+            if (!c.moveToFirst()) return false;
+            String value = MessageIdentity.fingerprint(m.sender, m.body);
+            do {
+                if (value.equals(c.getString(0))) return true;
+            } while (c.moveToNext());
+            return false;
+        }
+    }
+
+    // Rotate through a bounded page. A failed provider query must never revoke protection.
+    private long checkedRow;
+    void pruneProtection(SmsStore store) {
+        List<long[]> rows = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT rowid,date FROM protected_sms WHERE rowid>? ORDER BY rowid LIMIT 32",
+                new String[]{Long.toString(checkedRow)})) {
+            while (c.moveToNext()) rows.add(new long[]{c.getLong(0), c.getLong(1)});
+        }
+        for (long[] row : rows) {
+            if (store.confirmedAbsent(row[1])) {
+                getWritableDatabase().delete("protected_sms", "rowid=? AND date=?",
+                        new String[]{Long.toString(row[0]), Long.toString(row[1])});
+            }
+            checkedRow = row[0];
+        }
+        if (rows.size() < 32) checkedRow = 0;
+    }
+
     /** The newest {@code limit} copies; copies older than the keep time are dropped first. */
     List<Item> list(int limit) {
-        purge();
+        Cleaner.tryPurge(this);
         return items(null, null, "removed_at DESC, _id DESC", limit);
     }
 
@@ -141,7 +204,7 @@ final class Vault extends SQLiteOpenHelper {
 
     private List<Item> items(String where, String[] args, String order, int limit) {
         List<Item> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id", "sender", "body", "date", "reason", "removed_at"},
+        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id", "sender", "body", "date", "reason", "removed_at", "sent", "sub", "was_read", "seen"},
                 where, args, null, null, order, Integer.toString(limit))) {
             while (c.moveToNext()) {
                 Item i = new Item();
@@ -151,6 +214,10 @@ final class Vault extends SQLiteOpenHelper {
                 i.date = c.getLong(3);
                 i.reason = c.getString(4);
                 i.removedAt = c.getLong(5);
+                i.sent = c.isNull(6) ? i.date : c.getLong(6);
+                i.sub = c.getInt(7);
+                i.read = c.getInt(8);
+                i.seen = c.getInt(9);
                 out.add(i);
             }
         }
@@ -182,8 +249,14 @@ final class Vault extends SQLiteOpenHelper {
         }
     }
 
-    void clear() {
-        getWritableDatabase().delete("removed", null, null);
+    long latestCopy() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT MAX(_id) FROM removed", null)) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
+    }
+
+    void clear(long through) {
+        getWritableDatabase().delete("removed", "_id <= ?", new String[]{Long.toString(through)});
     }
 
     /** Deletes copies older than {@link #KEEP_DAYS} days and activity entries older than 30 days. */

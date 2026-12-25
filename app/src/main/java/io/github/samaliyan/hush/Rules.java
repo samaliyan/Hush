@@ -193,11 +193,14 @@ final class Rules {
         if (isCodeOrBank(text, promo, unsubscribe)) return keep(Reason.CODE_OR_BANK);
         boolean bulk = adLines && isAdLine(num);
         if (unsubscribe || bulk) {
-            if (isService(text, promo)) return keep(Reason.SERVICE);
+            if (CONFIRMATION.matcher(text).find() || isService(text, promo)) return keep(Reason.SERVICE);
             if (unsubscribe) return remove(Reason.UNSUBSCRIBE_CODE);
             if (hasAdSign(text, promo)) return remove(Reason.AD_LINE);
         }
-        if (smart && looksLikeAd(num, text)) return remove(Reason.AD_CONTENT);
+        if (smart && looksLikeAd(num, text)) {
+            if (CONFIRMATION.matcher(text).find()) return keep(Reason.SERVICE);
+            return remove(Reason.AD_CONTENT);
+        }
         return keep(Reason.NONE);
     }
 
@@ -242,6 +245,11 @@ final class Rules {
 
     private static final Pattern SPACED_WORD = Pattern.compile("(?<!\\p{L})ل غ و(?!\\p{L})");
     private static final Pattern WORD_11 = Pattern.compile("(لغو|انصراف)([^\\n]{0,15}?)[ \\t]*یازده(?!\\p{L})");
+
+    // Require a concrete transaction or scheduled time. An emoji does not cancel a confirmation.
+    private static final Pattern CONFIRMATION = p(
+            "(?:سفارش|رزرو|نوبت|پرداخت|مرسوله) شما.{0,70}?(?:(?:ثبت|تایید|تأیید|انجام|ارسال|تحویل) (?:شد|گردید)|آماده تحویل است)(?!\\p{L})"
+            + "|(?:وقت ویزیت|نوبت (?:شما|پزشک|ویزیت)).{0,45}?ساعت\\s*[:：]?\\s*[0-9]{1,2}(?![0-9])");
 
     /** What a service text is about, together with "شما" ("سفارش شما", "بیمه نامه شخص ثالث شما"). */
     private static final Pattern ABOUT_YOU = Pattern.compile("(?<!\\p{L})(سفارش|مرسوله|بسته|سفر|رزرو|بلیط|بلیت|نوبت|پرداخت|وام|قسط|تسهیلات"

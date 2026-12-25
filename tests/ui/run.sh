@@ -162,6 +162,11 @@ expect_kept "Your appointment is confirmed"
 expect_kept "login code is 55821"
 expect_kept "نوبت شما نزد دکتر"
 
+send 10001234 "سفارش شما با تخفیف و ارسال رایگان ثبت شد"
+send 10001234 "وقت ویزیت: فردا ساعت ۱۰ لغو11"
+expect_kept "سفارش شما با تخفیف و ارسال رایگان"
+expect_kept "وقت ویزیت: فردا"
+
 # 5b. A text delivered hours after it was sent (bulk lines do this), and a long multi-part Persian text
 adb emu sms pdu "$(python3 make_pdu.py 30004444 "Delayed panel sale" 3)" > /dev/null; log "sent a text dated 3 hours ago"
 expect_removed "Delayed panel sale" 30

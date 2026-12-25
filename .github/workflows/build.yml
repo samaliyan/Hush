@@ -39,6 +39,9 @@ jobs:
       - name: Unit tests (filter rules)
         run: bash tests/run_core.sh 2>&1 | tee "$RUNNER_TEMP/build.log"; exit ${PIPESTATUS[0]}
 
+      - name: SMS storage regression tests
+        run: bash tests/run_storage.sh
+
       # The key comes from the secret SIGNING_KEY_B64; until that is set, from signing/hush.p12 (see signing/README.md).
       - name: Signing key
         env:

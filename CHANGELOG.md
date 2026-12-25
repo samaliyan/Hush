@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7
+
+- Keep Persian order confirmations and scheduled visits even when they mention promotions or include emojis.
+- Require a successful first inbox read, resume older pages and recheck the pause switch before deletion.
+- Coordinate copy clearing, expiry, restoration and removal. Recheck sender, SIM and contents before deleting.
+- Preserve the original SIM, sent time, read and seen flags for new copies when supported by the SMS provider.
+  Existing copies use the previous defaults. Retry incomplete restores without inserting the same SMS twice.
+- Protect specific restored messages in SQLite, prune stale entries and count failures across every restore page.
+- Require matching sender and timestamp for notification dismissal. Leave ambiguous notifications visible.
+- Add filter, storage and emulator regression scenarios.
+
 ## 1.6
 
 After a second full review:

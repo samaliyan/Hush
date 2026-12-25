@@ -3,8 +3,6 @@ package io.github.samaliyan.hush;
 import android.content.Context;
 
 import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -31,7 +29,7 @@ final class Cleaner {
     }
 
     /** One pass at a time. A lock that can be waited for with a time limit (an incoming text cannot wait long). */
-    private static final java.util.concurrent.locks.ReentrantLock LOCK = new java.util.concurrent.locks.ReentrantLock();
+    static final java.util.concurrent.locks.ReentrantLock LOCK = new java.util.concurrent.locks.ReentrantLock(true);
     /** "Clean up" removes in batches of this size and lets an automatic pass in between. */
     private static final int BATCH = 25;
     /** Texts really removed in the last minutes (normalised text → time), by any pass. */
@@ -48,7 +46,45 @@ final class Cleaner {
     private Cleaner() {
     }
 
-    /** At most so many new texts are looked at in one automatic pass. */
+    static long clearBoundary(Vault vault) {
+        if (!LOCK.tryLock()) return -1;
+        try {
+            return vault.latestCopy();
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    static void clearCopies(Vault vault, long through) {
+        LOCK.lock();
+        try {
+            vault.clear(through);
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    static void tryPurge(Vault vault) {
+        if (!LOCK.tryLock()) return;
+        try {
+            vault.purge();
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    static void maintenance(Context c) {
+        LOCK.lock();
+        try {
+            Vault vault = Vault.get(c);
+            vault.purge();
+            vault.pruneProtection(new SmsStore(c));
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    /** Keep each query bounded. Background passes resume older pages after checking new arrivals. */
     private static final int AUTO_ROWS = 500;
     /**
      * A text that was stored after removing was switched on, but carries an older date than this, was not just
@@ -91,11 +127,12 @@ final class Cleaner {
         SmsStore store = new SmsStore(c);
         Prefs prefs = new Prefs(c);
         Rules rules = prefs.rules();
-        java.util.Set<String> restored = prefs.restored();
+        prefs.migrateLegacy();
+        Vault vault = Vault.get(c);
         Map<String, SmsStore.Contact> contacts = new java.util.HashMap<>();
         List<Found> out = new ArrayList<>();
         for (SmsStore.Msg m : msgs) {
-            if (!restored.isEmpty() && restored.contains(Prefs.key(m.sender, m.body))) continue;
+            if (remember && !prefs.enabled()) break;
             String seen = m.id + "|" + m.date + "|" + (m.body == null ? 0 : m.body.hashCode());
             if (remember) {
                 synchronized (KEPT) {
@@ -112,6 +149,7 @@ final class Cleaner {
                 }
                 continue;
             }
+            if (prefs.legacyRestored(m) || vault.protectedSms(m)) continue;
             // only then the (slower) contacts lookup: a contact keeps any text
             String key = m.sender == null ? "" : m.sender;
             SmsStore.Contact contact = contacts.get(key);
@@ -143,15 +181,34 @@ final class Cleaner {
         if (!prefs.enabled() || !store.canRead() || !store.canWrite()) return r;
         if (!lock(maxWaitMs)) return r;
         try {
+            if (!prefs.enabled()) return r;
             if (prefs.activeSince() == 0) {
                 // The first time: what is already on the phone stays; the user looks through it in "Clean up".
                 startFromNow(c);
                 return r;
             }
             long since = prefs.activeSince();
-            List<SmsStore.Msg> msgs = store.after(prefs.baselineId(), since, AUTO_ROWS);
-            msgs.removeIf(m -> m.date < since - LATE_DELIVERY_MS);
-            r = removeLocked(c, classify(c, msgs, true), 0);
+            long baseline = prefs.baselineId();
+            long resume = prefs.scanBefore();
+            long before = Long.MAX_VALUE;
+            // A receiver only handles the head. Jobs also advance through the backlog, including
+            // when the newest page contains nothing but retained texts.
+            for (int page = 0; page < (maxWaitMs < 0 ? 4 : 1); page++) {
+                if (!prefs.enabled() || prefs.activeSince() != since) break;
+                List<SmsStore.Msg> msgs = store.after(baseline, since, before, AUTO_ROWS);
+                if (msgs == null) break;
+                long next = msgs.size() < AUTO_ROWS ? Long.MAX_VALUE : msgs.get(msgs.size() - 1).id;
+                msgs.removeIf(m -> m.date < since - LATE_DELIVERY_MS);
+                Result part = removeLocked(c, classify(c, msgs, true), 0, since);
+                r.removed += part.removed;
+                r.denied += part.denied;
+                r.bodies.addAll(part.bodies);
+                r.deniedBodies.addAll(part.deniedBodies);
+                if (page == 0 && resume != Long.MAX_VALUE && next != Long.MAX_VALUE) next = Math.min(next, resume);
+                prefs.advance(since, next);
+                if (next == Long.MAX_VALUE) break;
+                before = next;
+            }
         } finally {
             LOCK.unlock();
         }
@@ -190,7 +247,7 @@ final class Cleaner {
             if (!lock(-1)) break;
             Result r;
             try {
-                r = removeLocked(c, part, batch);
+                r = removeLocked(c, part, batch, 0);
             } finally {
                 LOCK.unlock();
             }
@@ -213,41 +270,50 @@ final class Cleaner {
      * old one was removed). The copy is taken back out only when the text is certainly still in the store, or was
      * gone before Hush did anything.
      */
-    private static Result removeLocked(Context c, List<Found> list, long batch) {
+    private static Result removeLocked(Context c, List<Found> list, long batch, long since) {
         Result r = new Result();
         if (list.isEmpty()) return r;
         SmsStore store = new SmsStore(c);
         Vault vault = Vault.get(c);
         Prefs prefs = new Prefs(c);
-        List<Long> dates = new ArrayList<>();
+
         for (Found f : list) {
+            if (since != 0 && (!prefs.enabled() || prefs.activeSince() != since)) break;
+            if (vault.protectedSms(f.msg)) continue;
             long copy;
-            boolean newCopy;
+            long previous;
             try {
-                copy = vault.find(f.msg.sender, f.msg.body, f.msg.date);
-                newCopy = copy < 0;
-                if (newCopy) copy = vault.add(f.msg.sender, f.msg.body, f.msg.date, f.verdict.reason.name(), batch);
+                previous = vault.find(f.msg);
+                // Even on retry, use a fresh id and retention period. An older clear dialog
+                // must never cover the backup for a later deletion.
+                copy = vault.add(f.msg, f.verdict.reason.name(), batch);
             } catch (RuntimeException e) {
                 android.util.Log.w("Hush", "no copy, not removed: " + e);
                 r.deniedBodies.add(f.msg.body);
                 r.denied++;
                 continue;           // never remove a text without a copy
             }
-            switch (store.delete(f.msg)) {
+            if (since != 0 && (!prefs.enabled() || prefs.activeSince() != since)) {
+                vault.delete(copy);
+                break;
+            }
+            switch (store.delete(f.msg, () -> since == 0 || (prefs.enabled() && prefs.activeSince() == since))) {
                 case REMOVED:
+                    if (previous >= 0) vault.delete(previous);
                     r.bodies.add(f.msg.body);
-                    dates.add(f.msg.date);
+                    markRemoved(f.msg);
                     r.removed++;
                     break;
                 case WAS_GONE:      // removed by the user or another app meanwhile
-                    if (newCopy) vault.delete(copy);
+                    vault.delete(copy);
                     break;
                 case STILL_THERE:
-                    if (newCopy) vault.delete(copy);
+                    vault.delete(copy);
                     r.deniedBodies.add(f.msg.body);
                     r.denied++;
                     break;
-                default:            // the store does not answer: keep the copy, it may be the only one
+                default:            // keep the fresh copy even if the provider stopped answering
+                    if (previous >= 0) vault.delete(previous);
                     r.deniedBodies.add(f.msg.body);
                     r.denied++;
             }
@@ -260,8 +326,6 @@ final class Cleaner {
             }
             prefs.addRemoved(r.removed);
             prefs.setLastDenied(0);
-            for (String b : r.bodies) markRemoved(b);
-            markRemovedDates(dates);
             NotifListener.cancelMatching();
         }
         if (r.denied > 0 && r.removed == 0) prefs.setLastDenied(System.currentTimeMillis());
@@ -273,81 +337,32 @@ final class Cleaner {
     // notification text against the texts removed (or about to be removed) in the last minutes.
 
     private static final long RECENT_MS = 10 * 60_000L;
-    private static final Map<String, Long> RECENT = new LinkedHashMap<>();
+    private static final java.util.ArrayDeque<Recent> RECENT = new java.util.ArrayDeque<>();
 
-    static void markRemoved(String body) {
-        String k = Rules.normalizeText(body);
-        if (k.isEmpty()) return;
+    private static final class Recent {
+        final SmsStore.Msg msg;
+        final long at = android.os.SystemClock.elapsedRealtime();
+        Recent(SmsStore.Msg msg) { this.msg = msg; }
+    }
+
+    private static void markRemoved(SmsStore.Msg msg) {
         synchronized (RECENT) {
-            long now = System.currentTimeMillis();
-            RECENT.remove(k);
-            RECENT.put(k, now);
-            for (Iterator<Map.Entry<String, Long>> it = RECENT.entrySet().iterator(); it.hasNext(); ) {
-                Map.Entry<String, Long> e = it.next();
-                if (now - e.getValue() > RECENT_MS || RECENT.size() > 200) it.remove();
-                else break;
-            }
+            while (RECENT.size() >= 300) RECENT.removeFirst();
+            RECENT.addLast(new Recent(msg));
         }
     }
 
-    private static final List<long[]> RECENT_DATES = new ArrayList<>();     // {message date, time removed}
-
-    /**
-     * Android 15 hides the text of message notifications from other apps ("Sensitive notification content
-     * hidden"), so a notification is also matched by its time: the messaging app gives it the message's date.
-     */
-    static void markRemovedDates(List<Long> dates) {
-        synchronized (RECENT_DATES) {
-            long now = System.currentTimeMillis();
-            RECENT_DATES.removeIf(d -> now - d[1] > RECENT_MS);
-            for (long date : dates) RECENT_DATES.add(new long[]{date, now});
-            // only the newest texts can still have a notification; a big clean-up must not make this list huge
-            if (RECENT_DATES.size() > 300) {
-                RECENT_DATES.sort((x, y) -> Long.compare(y[0], x[0]));      // newest message first
-                RECENT_DATES.subList(300, RECENT_DATES.size()).clear();
-            }
-        }
-    }
-
-    /**
-     * A message removed in the last minutes has exactly this date. (Google Messages gives the notification the
-     * stored date to the millisecond; a looser match could hide a real text that arrived in the same second.)
-     */
-    static boolean wasRemovedAt(long when) {
-        if (when <= 0) return false;
-        long now = System.currentTimeMillis();
-        synchronized (RECENT_DATES) {
-            for (long[] d : RECENT_DATES) if (now - d[1] <= RECENT_MS && d[0] == when) return true;
-        }
-        return false;
-    }
-
-    /** The notification text belongs to a message that was removed in the last minutes. */
-    static boolean wasRemoved(CharSequence notificationText) {
-        if (notificationText == null) return false;
-        String t = Rules.normalizeText(notificationText.toString());
-        if (t.length() < 4) return false;
-        long now = System.currentTimeMillis();
+    static boolean wasRemoved(CharSequence sender, CharSequence text, long when) {
+        if (sender == null) return false;
         synchronized (RECENT) {
-            for (Map.Entry<String, Long> e : RECENT.entrySet()) {
-                if (now - e.getValue() > RECENT_MS) continue;
-                if (sameText(e.getKey(), t)) return true;
+            long now = android.os.SystemClock.elapsedRealtime();
+            while (!RECENT.isEmpty() && now - RECENT.getFirst().at > RECENT_MS) RECENT.removeFirst();
+            for (Recent recent : RECENT) {
+                SmsStore.Msg m = recent.msg;
+                if (m.date == when && MessageIdentity.matches(m.sender, m.body, m.date, sender.toString(),
+                        text == null ? null : text.toString(), when)) return true;
             }
         }
         return false;
-    }
-
-    /**
-     * Equal, or one is the start of the other: a notification may shorten a long text. Without "…" at the end the
-     * common start must be long, so a short real text ("سلام وقت بخیر") is not taken for a removed one.
-     */
-    static boolean sameText(String a, String b) {
-        if (a.equals(b)) return true;
-        String shorter = a.length() < b.length() ? a : b, longer = a.length() < b.length() ? b : a;
-        // normalizeText turns "…" into "..."
-        boolean cut = shorter.endsWith("…") || shorter.endsWith("...");
-        if (shorter.endsWith("…")) shorter = shorter.substring(0, shorter.length() - 1).trim();
-        else if (shorter.endsWith("...")) shorter = shorter.substring(0, shorter.length() - 3).trim();
-        return shorter.length() >= (cut ? 12 : 40) && longer.startsWith(shorter);
     }
 }

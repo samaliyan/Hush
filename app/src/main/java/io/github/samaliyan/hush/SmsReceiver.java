@@ -51,10 +51,9 @@ public final class SmsReceiver extends BroadcastReceiver {
         String from = sender == null ? t.getString(R.string.unknown_sender) : Lang.sender(t, sender);
         SmsStore.Contact contact = store.contact(sender);
         Rules.Verdict v = prefs.rules().check(sender, body, contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED);
-        boolean restored = prefs.isRestored(sender, body);
         boolean unsure = v.remove && Cleaner.contactProtects(contact, v, sender);
-        if (!prefs.enabled() || !v.remove || restored || unsure) {
-            String why = !v.remove ? t.getString(Lang.reason(v.reason)) : restored ? t.getString(R.string.why_restored)
+        if (!prefs.enabled() || !v.remove || unsure) {
+            String why = !v.remove ? t.getString(Lang.reason(v.reason))
                     : unsure ? t.getString(R.string.why_no_contacts) : t.getString(R.string.why_paused);
             boolean fraud = v.reason == Rules.Reason.SUSPICIOUS;
             vault.log(t.getString(R.string.log_kept, from), keptText(t, v.reason, body) + "\n" + t.getString(R.string.log_why, why), fraud);
@@ -74,7 +73,6 @@ public final class SmsReceiver extends BroadcastReceiver {
         // Its notification is taken away by the pass that really removes it, never before.
         String want = Rules.normalizeText(body);
         long start = System.currentTimeMillis(), end = start + WAIT_MS;
-        if (prefs.activeSince() == 0) prefs.setActive(start - 60_000, store.maxId());      // this text is new, whatever comes first
         while (System.currentTimeMillis() < end) {
             // never wait past the end (Android gives a receiver only a few seconds; a long "Clean up" may be running)
             Cleaner.Result r = Cleaner.autoPass(c, R.string.by_arrival, Math.max(0, end - System.currentTimeMillis()));

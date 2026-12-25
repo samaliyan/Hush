@@ -126,7 +126,11 @@
     <string name="restore_missing_text">بازگردانی پیامک همان اجازهٔ حذف را لازم دارد.</string>
     <string name="never_from">هرگز پیامک‌های %1$s حذف نشود</string>
     <string name="restore_ask">این پیامک بازگردانی شود؟</string>
-    <string name="restore_ask_text">به‌صورت خوانده‌شده به %1$s برمی‌گردد. شاید چند لحظه طول بکشد.</string>
+    <string name="copies_busy">پردازش پیامک‌ها در جریان است. کمی بعد دوباره تلاش کنید.</string>
+    <string name="copies_error">حذف نسخه‌ها انجام نشد.</string>
+    <string name="copies_deleted">نسخه‌ها حذف شدند</string>
+    <string name="restore_failed_count">بازگردانی %1$d پیامک انجام نشد.</string>
+    <string name="restore_ask_text">به %1$s برمی‌گردد. شاید چند لحظه طول بکشد.</string>
     <string name="restored">بازگردانی شد</string>
     <string name="restore_refused">اندروید اجازهٔ بازگردانی نداد.</string>
     <string name="activity_intro">هر پیامکی که Hush بررسی کرد و کاری که انجام داد. فقط در همین گوشی می‌ماند (آخرین %1$d مورد، حداکثر ۳۰ روز). متن کد ورود، پیامک بانک و پیامک مخاطبان اینجا نوشته نمی‌شود.</string>
@@ -161,7 +165,6 @@
     <string name="why_ad_line">تبلیغ از خط انبوه</string>
     <string name="why_ad_content">متن آن تبلیغاتی است (پیشنهاد، لینک)</string>
     <string name="why_none">با هیچ قاعده‌ای جور نبود</string>
-    <string name="why_restored">قبلاً این پیامک را بازگردانده‌اید</string>
     <string name="why_no_contacts">شاید از یک آشنا باشد: Hush به مخاطبان دسترسی ندارد</string>
     <string name="why_paused">حذف متوقف است</string>
     <string name="log_why">دلیل: %1$s</string>

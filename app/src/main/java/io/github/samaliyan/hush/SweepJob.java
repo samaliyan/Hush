@@ -80,7 +80,7 @@ public final class SweepJob extends JobService {
         new Thread(() -> {
             try {
                 if (params.getJobId() == PERIODIC_ID) {
-                    Vault.get(this).purge();        // copies are kept for 7 days, also when nobody opens the app
+                    Cleaner.maintenance(this);        // copies are kept for 7 days, also when nobody opens the app
                     Notices.checkHealth(this);
                 }
                 Cleaner.autoPass(this, trigger(params.getJobId()));

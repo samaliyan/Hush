@@ -27,5 +27,8 @@ Removed texts are copied into the app for 7 days and can be restored. The app is
 ## Build
 
 GitHub Actions builds, tests and publishes every push to `main` (see `.github/workflows/build.yml`).
-`tests/run_core.sh` runs the filter tests without Android. The full emulator test (`.github/workflows/ui-test.yml`)
+`tests/run_core.sh` runs the filter tests without Android. Run `bash tests/run_storage.sh` with Java 17+ to exercise the deletion and restore paths with an in-memory
+SMS provider and SQLite. The script checks the hashes of two dependencies from Maven Central.
+Set `HUSH_TEST_JARS` to a folder containing those jars for offline runs.
+The full emulator test (`.github/workflows/ui-test.yml`)
 must pass before a release is published; it can also be run by hand.

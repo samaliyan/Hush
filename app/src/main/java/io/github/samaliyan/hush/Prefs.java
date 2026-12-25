@@ -85,32 +85,31 @@ final class Prefs {
     }
 
     // ------------------------------------------------------------------ restored messages
-    // A message the user put back is never removed again (keyed by sender + text).
+    // Legacy key, used only to read exemptions written before 1.7.
 
     static String key(String sender, String body) {
         return Rules.normalizeNumber(sender) + "|" + (sender == null ? "" : sender.trim()) + "|"
                 + Integer.toHexString(Rules.normalizeText(body).hashCode());
     }
 
-    java.util.Set<String> restored() {
-        return new java.util.HashSet<>(p.getStringSet("restored", java.util.Collections.emptySet()));
+    // Older versions remembered only sender/body. Restrict those exemptions to pre-upgrade texts.
+    boolean legacyRestored(SmsStore.Msg m) {
+        return m.date <= p.getLong("legacy_until", 0)
+                && p.getStringSet("restored", java.util.Collections.emptySet()).contains(key(m.sender, m.body));
     }
 
-    boolean isRestored(String sender, String body) {
-        return p.getStringSet("restored", java.util.Collections.emptySet()).contains(key(sender, body));
-    }
-
-    void addRestored(java.util.Collection<String> keys) {
+    void migrateLegacy() {
         synchronized (LOCK) {
-            java.util.Set<String> s = restored();
-            if (s.addAll(keys)) p.edit().putStringSet("restored", s).apply();
+            if (p.contains("restored") && !p.contains("legacy_until")) {
+                p.edit().putLong("legacy_until", System.currentTimeMillis()).apply();
+            }
         }
     }
 
-    void removeRestored(java.util.Collection<String> keys) {
+    long scanBefore() { return p.getLong("scan_before", Long.MAX_VALUE); }
+    void advance(long since, long before) {
         synchronized (LOCK) {
-            java.util.Set<String> s = restored();
-            if (s.removeAll(keys)) p.edit().putStringSet("restored", s).apply();
+            if (activeSince() == since && scanBefore() != before) p.edit().putLong("scan_before", before).apply();
         }
     }
 
@@ -125,7 +124,10 @@ final class Prefs {
     /** Highest number a stored text had at {@link #activeSince}. */
     long baselineId() { return p.getLong("baseline_id", 0); }
     void setActive(long since, long baselineId) {
-        p.edit().putLong("active_since", since).putLong("baseline_id", baselineId).apply();
+        synchronized (LOCK) {
+            p.edit().putLong("active_since", baselineId < 0 ? 0 : since)
+                    .putLong("baseline_id", baselineId).remove("scan_before").apply();
+        }
     }
 
     /** The user was already told that Hush cannot work any more. */

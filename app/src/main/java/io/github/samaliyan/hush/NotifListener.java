@@ -90,23 +90,25 @@ public final class NotifListener extends NotificationListenerService {
         }
     }
 
-    /**
-     * The notification is about a removed text: same text, or — when Android hides the text from Hush — a
-     * single-message notification with the date of a removed text. A group summary is never matched.
-     */
+    /** Never dismiss a group summary, an ambiguous notification, or a mixed conversation. */
     private static boolean belongsToRemoved(StatusBarNotification sbn) {
         Notification n = sbn.getNotification();
-        if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || (n.flags & Notification.FLAG_ONGOING_EVENT) != 0) return false;
+        if (n == null || n.extras == null || (n.flags & (Notification.FLAG_GROUP_SUMMARY
+                | Notification.FLAG_ONGOING_EVENT)) != 0) return false;
+        CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
         Parcelable[] msgs = messages(n);
-        if (msgs != null && msgs.length > 1) {
-            // several texts in one notification: it goes only when every one of them was removed
-            for (Parcelable m : msgs) {
-                if (!(m instanceof Bundle) || !Cleaner.wasRemoved(((Bundle) m).getCharSequence("text"))) return false;
+        if (msgs != null && msgs.length > 0) {
+            for (Parcelable message : msgs) {
+                if (!(message instanceof Bundle)) return false;
+                Bundle item = (Bundle) message;
+                CharSequence sender = item.getCharSequence("sender");
+                if (sender == null && msgs.length == 1) sender = title;
+                if (!Cleaner.wasRemoved(sender, item.getCharSequence("text"),
+                        item.getLong("time", msgs.length == 1 ? n.when : 0))) return false;
             }
             return true;
         }
-        if (Cleaner.wasRemoved(lastText(n))) return true;
-        return Cleaner.wasRemovedAt(n.when);
+        return Cleaner.wasRemoved(title, lastText(n), n.when);
     }
 
     @SuppressWarnings("deprecation")
