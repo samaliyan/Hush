@@ -49,6 +49,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".ReviewActivity" android:exported="false" />
+        <activity android:name=".InsightsActivity" android:exported="false" />
+        <activity android:name=".PersonalActivity" android:exported="false" />
         <activity android:name=".SetupActivity" android:exported="false" />
         <activity android:name=".CleanActivity" android:exported="false" />
         <activity android:name=".RemovedActivity" android:exported="false" />

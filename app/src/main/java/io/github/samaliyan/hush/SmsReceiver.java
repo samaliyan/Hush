@@ -54,8 +54,19 @@ public final class SmsReceiver extends BroadcastReceiver {
         String sim = Lang.sim(t, sub) + "\n";
         boolean excluded = prefs.protectedSims().contains(sub);
         SmsStore.Contact contact = store.contact(sender);
-        Rules.Verdict v = prefs.rules().check(sender, body, contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED);
+        vault.record("received");
+        Rules.Assessment decision = prefs.assess(prefs.rules(), vault, sender, body,
+                contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED);
+        Rules.Verdict v = decision.verdict;
         boolean unsure = v.remove && Cleaner.contactProtects(contact, v, sender);
+        if (prefs.enabled() && !excluded && decision.action == Rules.Action.REVIEW && store.canWrite()) {
+            vault.log(t.getString(R.string.review_event, from), sim + t.getString(R.string.points, decision.score, decision.adjustment), false);
+            if (prefs.soundForReal()) Alert.play(c);
+            // The messaging app can write the row after the broadcast. The store job retries later.
+            Cleaner.autoPass(c, R.string.by_arrival, 500);
+            SweepJob.scheduleFollowUps(c);
+            return;
+        }
         if (!prefs.enabled() || excluded || !v.remove || unsure) {
             String why = !v.remove ? t.getString(Lang.reason(v.reason))
                     : excluded ? t.getString(R.string.sim_kept) : unsure ? t.getString(R.string.why_no_contacts) : t.getString(R.string.why_paused);
@@ -73,7 +84,7 @@ public final class SmsReceiver extends BroadcastReceiver {
             if (prefs.soundForReal()) Alert.play(c);
             return;
         }
-        vault.log(t.getString(R.string.log_ad, from), sim + snippet(body) + "\n" + t.getString(R.string.log_why, t.getString(Lang.reason(v.reason))), false);
+        vault.log(t.getString(R.string.log_ad, from), sim + t.getString(R.string.points, decision.score, decision.adjustment) + "\n" + snippet(body) + "\n" + t.getString(R.string.log_why, t.getString(Lang.reason(v.reason))), false);
         // Its notification is taken away by the pass that really removes it, never before.
         String want = Rules.normalizeText(body);
         long start = System.currentTimeMillis(), end = start + WAIT_MS;
@@ -118,7 +129,7 @@ public final class SmsReceiver extends BroadcastReceiver {
         for (SmsStore.Msg m : new SmsStore(c).newest(100)) {
             boolean same = !num.isEmpty() ? num.equals(Rules.normalizeNumber(m.sender)) : name.equals(Rules.normalizeText(m.sender));
             if (!same) continue;
-            Rules.Verdict v = rules.check(m.sender, m.body, false);
+            Rules.Verdict v = new Prefs(c).assess(rules, Vault.get(c), m.sender, m.body, false).verdict;
             if (v.remove) return t.getString(R.string.miss_not_worked);
             return t.getString(R.string.miss_different, t.getString(Lang.reason(v.reason)));
         }

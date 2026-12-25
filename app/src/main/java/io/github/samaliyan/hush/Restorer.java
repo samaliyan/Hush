@@ -47,6 +47,8 @@ final class Restorer {
                 vault.protect(i);
                 if (store.restore(i) && vault.delete(i.id)) {
                     prefs.addRemoved(-1);
+                    vault.record("restored");
+                    vault.learn(i.sender, i.body, -1);
                     ok++;
                 }
             } finally {

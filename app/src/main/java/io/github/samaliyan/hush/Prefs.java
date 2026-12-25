@@ -94,6 +94,22 @@ final class Prefs {
         }
     }
 
+    List<String> reviewWords() { return lines("review_words"); }
+    void setReviewWords(List<String> values) { setLines("review_words", values); }
+    boolean learning() { return p.getBoolean("learning", true); }
+    void learning(boolean on) { p.edit().putBoolean("learning", on).apply(); }
+    int reviewAt() { return (int) p.getLong("review_at", 35); }
+    int removeAt() { return (int) p.getLong("remove_at", 60); }
+    void thresholds(int review, int remove) {
+        if (review < 1 || review >= remove || remove > 100) throw new IllegalArgumentException();
+        p.edit().putLong("review_at", review).putLong("remove_at", remove).apply();
+    }
+
+    Rules.Assessment assess(Rules rules, Vault vault, String sender, String body, boolean contact) {
+        return rules.assess(sender, body, contact, Rules.normWords(reviewWords()), reviewAt(), removeAt(),
+                () -> learning() ? vault.adjustment(sender, body) : 0);
+    }
+
     Rules rules() {
         return rules(sensitivity());
     }

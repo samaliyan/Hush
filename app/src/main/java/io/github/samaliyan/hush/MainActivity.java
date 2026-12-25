@@ -42,7 +42,7 @@ public final class MainActivity extends Screen {
         new Thread(() -> {
             Cleaner.Result r = Cleaner.autoPass(getApplicationContext(), R.string.by_opening);
             Notices.checkHealth(getApplicationContext());
-            if (r.removed > 0) onUi(this::rebuild);
+            if (r.removed > 0 || Vault.get(this).waiting() > 0) onUi(this::rebuild);
         }, "hush-open").start();
         Prefs p = new Prefs(this);
         if (updater != null && System.currentTimeMillis() - p.lastUpdateCheck() > UPDATE_CHECK_EVERY) updater.check(true);
@@ -171,6 +171,15 @@ public final class MainActivity extends Screen {
         msgs.addView(ui.divider());
         msgs.addView(ui.row(getString(R.string.lab), getString(R.string.lab_hint), null,
                 v -> startActivity(new Intent(this, RulesActivity.class).putExtra("lab", true))));
+        msgs.addView(ui.divider());
+        msgs.addView(ui.row(getString(R.string.quarantine), getString(R.string.waiting_count, vault.waiting()), null,
+                v -> startActivity(new Intent(this, ReviewActivity.class))));
+        msgs.addView(ui.divider());
+        msgs.addView(ui.row(getString(R.string.personal), getString(R.string.personal_hint), null,
+                v -> startActivity(new Intent(this, PersonalActivity.class))));
+        msgs.addView(ui.divider());
+        msgs.addView(ui.row(getString(R.string.insights), getString(R.string.insights_hint), null,
+                v -> startActivity(new Intent(this, InsightsActivity.class))));
         content.addView(msgs);
 
         // ---- settings

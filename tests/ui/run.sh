@@ -376,6 +376,51 @@ wait_for "Unknown SIM" "" 10
 shot 18c_sim
 tap "Cancel" "(?i)^cancel$"
 
+# 11b. A low-confidence offer stays until explicitly reviewed.
+send 40005555 "Sample sale https://example.com/42"
+expect_kept "Sample sale"
+adb shell input keyevent HOME
+open_app; scroll_top
+scroll_to "Quarantine"
+tap "Quarantine"
+wait_for "Sample sale" "Sample sale" 10
+shot 18d_review
+tap "Keep this text"
+expect_kept "Sample sale"
+back
+send 40006666 "Another sale https://example.com/52"
+expect_kept "Another sale"
+adb shell input keyevent HOME
+open_app; scroll_top
+scroll_to "Quarantine"
+tap "Quarantine"
+wait_for "Another sale" "Another sale" 10
+tap "Remove this text"
+tap "Remove" "(?i)^remove$"
+expect_removed "Another sale" 15
+expect_kept "Sample sale"
+back
+scroll_top
+scroll_to "Personalize detection"
+tap "Personalize detection"
+shot 18e_personal
+tap "Score thresholds"
+expect "Use default scores"
+tap "Cancel" "(?i)^cancel$"
+scroll_to "Offline learning"
+tap "Offline learning"
+tap "Offline learning"
+back
+scroll_top
+scroll_to "Statistics"
+tap "Statistics"
+expect "reviewed removal count" "Removed after review · [1-9]"
+tap "Report period"
+tap "30 days"
+expect "30 days"
+shot 18f_stats
+back
+
 # 12. Persian screens, right to left
 open_app; scroll_top
 scroll_to "Language"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0
+
+- Preview evidence scores from 0 to 100. Set separate thresholds for review and eligible automatic removals.
+- Review uncertain texts in Quarantine. Originals stay in the inbox until you decide. Confirmed removals can be restored.
+- Teach Hush offline by keeping, removing or restoring messages. Disable or reset learning at any time.
+- Route selected words to review alongside existing allow and block lists.
+- View 7, 30 and 90 day reports with daily removal charts and reasons. Counts start with this update.
+
 ## 1.8
 
 - Try a sender and message in the detection lab. Compare the verdicts and see which signals were present.

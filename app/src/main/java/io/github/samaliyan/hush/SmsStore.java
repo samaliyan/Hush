@@ -201,6 +201,10 @@ final class SmsStore {
         return ids;
     }
 
+    List<Msg> byId(long id) {
+        return queryPage("_id = ?", new String[]{Long.toString(id)}, null, 1);
+    }
+
     boolean confirmedAbsent(long date) {
         if (!canRead()) return false;
         try (Cursor c = ctx.getContentResolver().query(INBOX, new String[]{"_id"}, "date=?",

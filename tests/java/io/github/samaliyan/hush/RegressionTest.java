@@ -55,6 +55,20 @@ public final class RegressionTest {
             check(!level.check("30001234", "کد ورود شما ۱۲۳۴۵۶ است لغو11", false).remove, "protected OTP");
             check(!level.check("Shop", "سفارش شما با تخفیف ثبت شد https://example.com", false).remove, "protected order");
         }
+        Rules.Assessment bulk = rules.assess("30001234", "sale", false, none, 35, 60, () -> 0);
+        check(bulk.score == 60 && bulk.action == Rules.Action.REMOVE, "inclusive removal boundary");
+        check(rules.assess("30001234", "sale", false, none, 35, 61, () -> 0).action == Rules.Action.REVIEW, "raised threshold");
+        check(rules.assess("30001234", "sale", false, none, 61, 90, () -> 0).action == Rules.Action.KEEP, "raised review boundary");
+        check(rules.assess("Shop", offer, false, none, 45, 60, () -> 0).action == Rules.Action.REVIEW, "inclusive review boundary");
+        check(rules.assess("Shop", offer, false, none, 35, 60, () -> 20).action == Rules.Action.REMOVE, "learned template");
+        check(rules.assess("09121234567", offer, false, none, 35, 60, () -> 30).action != Rules.Action.REMOVE, "no learned mobile delete");
+        check(rules.assess("Shop", offer, true, none, 35, 60, () -> 30).action == Rules.Action.KEEP, "contact priority");
+        check(rules.assess("30001234", "sale", false, none, 35, 60, () -> -10).action == Rules.Action.REVIEW, "negative feedback");
+        check(rules.assess("30001234", "sale", false, List.of("sale"), 35, 60, () -> 30).action == Rules.Action.REVIEW, "forced review");
+        check(rules.assess("30001234", "Your login code is 48213", false, List.of("login"), 35, 60, () -> 30).action == Rules.Action.KEEP, "OTP priority");
+        check(rules.assess("30001234", "یک پیام معمولی لغو11", false, none, 35, 60, () -> 0).action == Rules.Action.REVIEW, "bare footer");
+        check(rules.assess("30001234", "حراج تخفیف جشنواره https://example.com لغو11", false, none, 35, 60, () -> 30).score == 100, "bounded score");
+        check(gentle.assess("30001234", "sale", false, none, 35, 60, () -> 0).action == Rules.Action.KEEP, "gentle stays conservative");
         System.out.println("RegressionTest: " + cases + " passed");
     }
 }

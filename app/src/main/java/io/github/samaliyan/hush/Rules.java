@@ -44,6 +44,8 @@ final class Rules {
         AD_LINE("Advertising from a bulk line"),
         AD_CONTENT("Reads like advertising (offers, links)"),
         CAUTIOUS("Insufficient evidence at this sensitivity"),
+        REVIEW("Held for review"),
+        LEARNED("Local feedback"),
         NONE("No rule matched");
 
         final String label;
@@ -65,6 +67,63 @@ final class Rules {
         @Override public String toString() {
             return (remove ? "REMOVE " : "KEEP ") + reason;
         }
+    }
+
+    enum Action { KEEP, REVIEW, REMOVE }
+
+    static final class Assessment {
+        final Action action;
+        final Verdict verdict;
+        final int score, adjustment;
+        Assessment(Action action, Reason reason, int score, int adjustment) {
+            this.action = action;
+            this.verdict = new Verdict(action == Action.REMOVE, reason);
+            this.score = Math.max(0, Math.min(100, score));
+            this.adjustment = adjustment;
+        }
+    }
+
+    /** Evidence points, not a probability. Explicit exceptions and protected notices stay separate. */
+    Assessment assess(String sender, String body, boolean contact, List<String> reviewWords,
+                      int reviewAt, int removeAt, java.util.function.IntSupplier feedback) {
+        Verdict base = check(sender, body, contact);
+        if (base.reason == Reason.BLOCKED_WORD || base.reason == Reason.BLOCKED_SENDER)
+            return new Assessment(Action.REMOVE, base.reason, 100, 0);
+        if (!base.remove && base.reason != Reason.NONE && base.reason != Reason.CAUTIOUS)
+            return new Assessment(Action.KEEP, base.reason, 0, 0);
+        String text = normalizeText(body);
+        int words = promoWords(text);
+        boolean forced = containsAny(text, reviewWords);
+        String number = normalizeNumber(sender);
+        boolean bulk = adLines && isAdLine(number);
+        boolean unsub = hasUnsubscribe(number, text, normalizeLines(body), words);
+        if (!base.remove && (isService(text, words) || CONFIRMATION.matcher(text).find()
+                || TRANSACTION.matcher(text).find() || ABOUT_YOU.matcher(text).find()))
+            return new Assessment(Action.KEEP, Reason.SERVICE, 0, 0);
+        if (!forced && !base.remove && (!smart || words == 0) && !unsub)
+            return new Assessment(Action.KEEP, base.reason, 0, 0);
+
+        int points = (unsub ? 45 : 0) + (bulk ? 30 : 0)
+                + (words == 0 ? 0 : 30 + 10 * Math.min(2, words - 1))
+                + (LINK.matcher(text).find() ? 15 : 0) + (emojis(text) >= 2 ? 5 : 0)
+                + (pushes(text) ? 30 : 0);
+        if (base.reason == Reason.AD_CONTENT) points = Math.max(60, points);
+        int change = Math.max(-30, Math.min(30, feedback.getAsInt()));
+        int score = Math.max(0, Math.min(100, points + change));
+        if (forced) return new Assessment(Action.REVIEW, Reason.REVIEW, score, change);
+        if (base.reason == Reason.CAUTIOUS && !unsub)
+            return new Assessment(Action.KEEP, base.reason, score, change);
+        // Learning never turns an otherwise kept mobile, service or gentle-mode text into an auto-delete.
+        boolean learned = !base.remove && base.reason == Reason.NONE && smart && change >= 20
+                && (!number.isEmpty() || !nameKey(sender).isEmpty()) && !CODE.matcher(text).find()
+                && sensitivity != GENTLE && !isMobile(number) && words > 0 && LINK.matcher(text).find()
+                && !NOTICE.matcher(text).find() && !WEAK_CODE.matcher(text).find() && !WEAK_BANK.matcher(text).find();
+        boolean bareFooter = unsub && words == 0 && !pushes(text) && !LINK.matcher(text).find();
+        if (score >= removeAt && !bareFooter && (base.remove || learned))
+            return new Assessment(Action.REMOVE, learned ? Reason.LEARNED : base.reason, score, change);
+        if (score >= reviewAt)
+            return new Assessment(Action.REVIEW, Reason.REVIEW, score, change);
+        return new Assessment(Action.KEEP, change < 0 ? Reason.LEARNED : base.remove ? Reason.CAUTIOUS : base.reason, score, change);
     }
 
     /** Number starts of the bulk lines in Iran (used for advertising and for service texts). */
@@ -552,7 +611,7 @@ final class Rules {
         return out;
     }
 
-    private static List<String> normWords(List<String> in) {
+    static List<String> normWords(List<String> in) {
         List<String> out = new ArrayList<>();
         if (in == null) return out;
         for (String s : in) {

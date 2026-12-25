@@ -30,6 +30,23 @@ SIM protection excludes selected Android subscription IDs from automatic removal
 not slot numbers. If you replace a SIM or Android assigns a new ID, check your selections again.
 Manual cleanup remains available for excluded SIMs. Activity can be filtered by period and warnings. The app is in English and Persian.
 
+## Detection in 2.0
+
+The default review and removal thresholds are 35 and 60 points. The detection lab previews the decision.
+The score is evidence, not a probability. A score alone cannot bypass the eligibility checks.
+Contact and allow rules take priority. Explicit block lists still override automatic notice protection.
+An unsubscribe footer without promotional evidence goes to review by default.
+
+Quarantine is a review queue. Original texts stay in the system inbox. Only references, fingerprints
+and scores are stored for pending items. An existing item stays pending across rule changes.
+Keeping a text protects that occurrence. Removing it requires confirmation and a backup.
+Review words route matching texts to the queue unless a higher-priority rule applies.
+
+Offline learning uses a local fingerprint of the sender and normalized wording with variable URLs
+and digits replaced. Confirmed review removals add 10 points. Keeping or restoring a text subtracts 10.
+The adjustment is limited to ±30. Up to 2,000 patterns are retained. Learning can be disabled or reset.
+Aggregated daily statistics contain no message text and cover up to 90 days from installation of 2.0.
+
 ## Build
 
 GitHub Actions builds, tests and publishes every push to `main` (see `.github/workflows/build.yml`).

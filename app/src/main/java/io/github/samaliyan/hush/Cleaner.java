@@ -142,8 +142,9 @@ final class Cleaner {
                     if (KEPT.contains(seen)) continue;
                 }
             }
-            Rules.Verdict v = rules.check(m.sender, m.body, false);
-            if (!v.remove) {
+            Rules.Assessment decision = prefs.assess(rules, vault, m.sender, m.body, false);
+            Rules.Verdict v = decision.verdict;
+            if (decision.action == Rules.Action.KEEP) {
                 if (remember) {
                     synchronized (KEPT) {
                         if (KEPT.size() > 2000) KEPT.clear();
@@ -160,7 +161,12 @@ final class Cleaner {
                 contact = store.contact(m.sender);
                 contacts.put(key, contact);
             }
-            if (!contactProtects(contact, v, m.sender)) out.add(new Found(m, v));
+            if (contactProtects(contact, v, m.sender) || vault.pending(m)) continue;
+            if (decision.action == Rules.Action.REVIEW) {
+                if (remember) vault.enqueue(m, decision);
+                continue;
+            }
+            out.add(new Found(m, v));
         }
         return out;
     }
@@ -267,6 +273,36 @@ final class Cleaner {
         return total;
     }
 
+    /** Review actions are serialized with cleanup, and tied to the exact inbox row shown. */
+    static boolean decide(Context c, SmsStore.Msg m, boolean remove) {
+        LOCK.lock();
+        try {
+            Vault vault = Vault.get(c);
+            if (!vault.pending(m)) return false;
+            SmsStore store = new SmsStore(c);
+            List<SmsStore.Msg> row = store.byId(m.id);
+            if (row == null || row.isEmpty() || !vault.pending(row.get(0))) return false;
+            if (remove) {
+                if (!store.canWrite()) return false;
+                Found found = new Found(row.get(0), new Rules.Verdict(true, Rules.Reason.REVIEW));
+                if (removeLocked(c, java.util.Collections.singletonList(found), 0, 0).removed != 1) return false;
+            } else {
+                Vault.Item keep = new Vault.Item();
+                keep.sender = m.sender;
+                keep.body = m.body;
+                keep.date = m.date;
+                keep.sub = m.sub;
+                vault.protect(keep);
+            }
+            vault.resolve(m);
+            vault.record(remove ? "confirmed" : "saved");
+            vault.learn(m.sender, m.body, remove ? 1 : -1);
+            return true;
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
     /**
      * Caller holds {@link #LOCK}. Each message is first copied into the {@link Vault}, then removed — but only if
      * the store still has exactly this message under its number (a number can be given to a new text after the
@@ -282,7 +318,7 @@ final class Cleaner {
 
         for (Found f : list) {
             if (since != 0 && (!prefs.enabled() || prefs.activeSince() != since)) break;
-            if (vault.protectedSms(f.msg)) continue;
+            if (vault.protectedSms(f.msg) || (f.verdict.reason != Rules.Reason.REVIEW && vault.pending(f.msg))) continue;
             long copy;
             long previous;
             try {
@@ -305,6 +341,8 @@ final class Cleaner {
                     if (previous >= 0) vault.delete(previous);
                     r.bodies.add(f.msg.body);
                     markRemoved(f.msg);
+                    vault.record("removed");
+                    vault.record("reason." + f.verdict.reason.name());
                     r.removed++;
                     break;
                 case WAS_GONE:      // removed by the user or another app meanwhile

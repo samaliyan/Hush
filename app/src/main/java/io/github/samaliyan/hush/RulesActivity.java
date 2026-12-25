@@ -40,6 +40,8 @@ public final class RulesActivity extends Screen {
                     Prefs::allowNumbers, Prefs::setAllowNumbers);
             list(prefs, getString(R.string.allow_words), getString(R.string.allow_words_hint), false,
                     Prefs::allowWords, Prefs::setAllowWords);
+            list(prefs, getString(R.string.review_words), getString(R.string.review_words_hint), false,
+                    Prefs::reviewWords, Prefs::setReviewWords);
 
         }
 
@@ -53,6 +55,7 @@ public final class RulesActivity extends Screen {
         t.addView(body, ui.matchWrap(8));
         TextView answer = ui.text("", 15, ui.text, Ui.MEDIUM);
         answer.setPadding(ui.dp(4), ui.dp(12), 0, 0);
+        TextView score = ui.text("", 15, ui.accent, Ui.MEDIUM);
         TextView signals = ui.text("", 14, ui.sub, Ui.REGULAR);
         TextView compare = ui.text("", 14, ui.text, Ui.REGULAR);
         Runnable check = () -> {
@@ -60,6 +63,7 @@ public final class RulesActivity extends Screen {
             testBody = body.getText().toString();
             if (testSender.trim().isEmpty() && testBody.trim().isEmpty()) {
                 answer.setText("");
+                score.setText("");
                 signals.setText("");
                 compare.setText("");
                 return;
@@ -67,11 +71,14 @@ public final class RulesActivity extends Screen {
             SmsStore.Contact contact = new SmsStore(this).contact(testSender);
             StringBuilder levels = new StringBuilder();
             for (int level = Rules.GENTLE; level <= Rules.STRICT; level++) {
-                Rules.Verdict v = prefs.rules(level).check(testSender, testBody, contact == SmsStore.Contact.YES);
+                Rules.Assessment assessment = prefs.assess(prefs.rules(level), Vault.get(this), testSender, testBody,
+                        contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED);
+                Rules.Verdict v = assessment.verdict;
                 boolean protectedContact = v.remove && Cleaner.contactProtects(contact, v, testSender);
                 boolean remove = v.remove && !protectedContact;
-                String verdict = getString(remove ? R.string.verdict_removed : R.string.verdict_kept);
+                String verdict = getString(assessment.action == Rules.Action.REVIEW ? R.string.review_label : remove ? R.string.verdict_removed : R.string.verdict_kept);
                 if (level == prefs.sensitivity()) {
+                    score.setText(getString(R.string.points, assessment.score, assessment.adjustment));
                     answer.setTextColor(remove ? ui.danger : ui.good);
                     String reason = getString(protectedContact ? R.string.why_no_contacts : Lang.reason(v.reason));
                     answer.setText(getString(R.string.preview_verdict, verdict, reason));
@@ -104,6 +111,7 @@ public final class RulesActivity extends Screen {
         body.addTextChangedListener(w);
         check.run();
         t.addView(answer);
+        t.addView(score, ui.matchWrap(8));
         t.addView(signals, ui.matchWrap(8));
         t.addView(compare, ui.matchWrap(12));
         t.addView(ui.text(getString(R.string.preview_note), 13, ui.sub, Ui.REGULAR), ui.matchWrap(10));
