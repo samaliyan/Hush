@@ -316,6 +316,8 @@ shot 20_fa_setup
 for i in 1 2 3 4; do adb shell input swipe 540 1800 540 500 300; done
 shot 20b_fa_setup_bottom
 back
+send +989351112244 "حراج زمستانه لغو11"
+sleep 6
 scroll_to "پیامک‌های حذف‌شده"
 tap "پیامک‌های حذف‌شده"
 shot 21_fa_removed

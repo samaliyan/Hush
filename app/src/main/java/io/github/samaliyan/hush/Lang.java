@@ -22,6 +22,11 @@ final class Lang {
         return "fa".equals(c.getResources().getConfiguration().getLocales().get(0).getLanguage());
     }
 
+    /** A sender inside a sentence. In Persian it is isolated, otherwise "+98912…" is shown as "98912…+". */
+    static String sender(Context c, String s) {
+        return persian(c) ? "\u2066" + s + "\u2069" : s;
+    }
+
     static int reason(Rules.Reason r) {
         switch (r) {
             case ALLOWED_SENDER: return R.string.why_allowed_sender;

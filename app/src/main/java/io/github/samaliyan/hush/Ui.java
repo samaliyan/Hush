@@ -68,6 +68,8 @@ final class Ui {
         t.setTextColor(color);
         t.setTypeface(face);
         t.setLineSpacing(dp(2), 1f);
+        // a Persian sentence can begin with an English word ("Hush"): it still runs right to left
+        t.setTextDirection(View.TEXT_DIRECTION_LOCALE);
         return t;
     }
 
@@ -80,7 +82,7 @@ final class Ui {
     /** Text of a message: Persian is shown right-to-left, English left-to-right. */
     TextView messageText(CharSequence s, float sp, int color, int maxLines) {
         TextView t = text(s, sp, color, REGULAR);
-        t.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        t.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_LTR);
         t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         if (maxLines > 0) {
             t.setMaxLines(maxLines);

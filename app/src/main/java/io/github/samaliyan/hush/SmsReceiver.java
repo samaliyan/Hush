@@ -48,7 +48,7 @@ public final class SmsReceiver extends BroadcastReceiver {
         Vault vault = Vault.get(c);
         SmsStore store = new SmsStore(c);
         Context t = Lang.wrap(c);
-        String from = sender == null ? t.getString(R.string.unknown_sender) : sender;
+        String from = sender == null ? t.getString(R.string.unknown_sender) : Lang.sender(t, sender);
         SmsStore.Contact contact = store.contact(sender);
         Rules.Verdict v = prefs.rules().check(sender, body, contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED);
         boolean restored = prefs.isRestored(sender, body);

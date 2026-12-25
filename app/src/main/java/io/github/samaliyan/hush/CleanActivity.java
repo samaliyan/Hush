@@ -212,6 +212,7 @@ public final class CleanActivity extends Screen {
         LinearLayout texts = ui.column();
         TextView from = ui.text(sender, 15, ui.text, Ui.MEDIUM);
         from.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
+        from.setTextAlignment(android.view.View.TEXT_ALIGNMENT_VIEW_START);
         texts.addView(from);
         texts.addView(ui.text(when(f.msg.date) + "  ·  " + getString(Lang.reason(f.verdict.reason)), 12, ui.sub, Ui.REGULAR));
         top.addView(texts, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));

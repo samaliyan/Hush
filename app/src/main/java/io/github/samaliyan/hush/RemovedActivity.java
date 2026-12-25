@@ -114,6 +114,7 @@ public final class RemovedActivity extends Screen {
         LinearLayout texts = ui.column();
         TextView from = ui.text(i.sender.isEmpty() ? getString(R.string.unknown_sender) : i.sender, 15, ui.text, Ui.MEDIUM);
         from.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
+        from.setTextAlignment(android.view.View.TEXT_ALIGNMENT_VIEW_START);
         texts.addView(from);
         texts.addView(ui.text(getString(R.string.received, when(i.date)) + "  ·  " + Lang.reason(this, i.reason), 12, ui.sub, Ui.REGULAR));
         top.addView(texts, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -145,7 +146,7 @@ public final class RemovedActivity extends Screen {
         if (busy(i.id) || !canWrite()) return;
         final CheckBox always = new CheckBox(this);
         boolean known = !i.sender.trim().isEmpty();
-        always.setText(getString(R.string.never_from, i.sender));
+        always.setText(getString(R.string.never_from, Lang.sender(this, i.sender)));
         always.setTextColor(ui.text);
         always.setMinimumHeight(ui.dp(48));
         always.setChecked(true);

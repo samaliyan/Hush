@@ -34,8 +34,8 @@ public final class ActivityActivity extends Screen {
             LinearLayout c = ui.card();
             c.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
             if (e.problem) c.setBackground(ui.round(ui.warnSoft, 18));
-            TextView t = ui.text(e.title, 15, ui.text, Ui.MEDIUM);
-            t.setTextDirection(android.view.View.TEXT_DIRECTION_LOCALE);
+            TextView t = ui.messageText(e.title, 15, ui.text, 0);
+            t.setTypeface(Ui.MEDIUM);
             c.addView(t);
             c.addView(ui.text(when(e.time), 12, ui.sub, Ui.REGULAR));
             if (!e.detail.isEmpty()) {
