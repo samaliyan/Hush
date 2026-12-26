@@ -66,19 +66,64 @@ final class Rules {
             +"|(?:your order|parcel|shipment).{0,50}(?:shipped|delivered|dispatched|in transit)"
             +"|(?:نوبت|ویزیت|جواب آزمایش|نسخه الکترونیک|بیمه نامه|پرونده قضایی|ابلاغیه).{0,60}(?:ثبت شد|آماده|تایید|صادر|[0-9]{3})");
 
+    enum Category { AUTH, BANK, ORDER, DELIVERY, MEDICAL, OFFICIAL, PAYMENT, PERSONAL, ADS, MIXED, RISK, UNKNOWN }
+    private static final Pattern ACCESS = Pattern.compile(
+        "(?:کد|رمز)\\s*(?:فعال\\s*سازی|احراز|بازیابی|ورود|تایید|تصدیق|امنیتی).{0,35}[a-z0-9]{3,}"
+        +"|(?:your|login|verification|activation|access|recovery|one.time)\\s+(?:code|pin|link|token)\\b"
+        +"|(?:تایید|ورود|احراز هویت).{0,24}https?://");
+    private static final Pattern FINANCE=Pattern.compile("(?:واریز|برداشت|انتقال وجه|مانده حساب|موجودی حساب|از حساب شما کسر).{0,60}[0-9]|[0-9].{0,50}(?:واریز شد|کسر شد|برداشت شد)");
+    private static final Pattern BILL=Pattern.compile("شناسه\\s*(?:پرداخت|قبض)|شماره\\s*(?:پیگیری|تراکنش)|payment reference|bill id");
+    private static final Pattern PARCEL=Pattern.compile("(?:کد|رمز)\\s*(?:دریافت|تحویل|مرسوله|رهگیری).{0,45}[0-9a-z]{3}|(?:parcel|order|shipment).{0,40}(?:shipped|pickup|delivered)");
+    private static final Pattern HEALTH=Pattern.compile("(?:نوبت شما|وقت ویزیت|نتیجه آزمایش|جواب آزمایش|نسخه الکترونیک|بیمه نامه).{0,50}(?:آماده|ثبت|صادر|[0-9])");
+    private static final Pattern PURCHASE=Pattern.compile("سفارش شما.{0,50}(?:آماده|ارسال|ثبت|تحویل)|your order.{0,35}(?:confirmed|ready|placed)");
+    private static final Pattern WARNING=Pattern.compile("(?:bit\\.ly/|tinyurl\\.com/|t\\.co/|\\.apk\\b|نصب برنامه|اطلاعات کارت|رمز کارت را|برنده شده|پرداخت فوری|پرداخت هزینه پست|ابلاغیه|یارانه|بسته پستی|verify your bank|urgent payment|install app)");
+    static boolean risk(String body){
+        String text=normalizeText(body);
+        return (LINK.matcher(text).find()&&WARNING.matcher(text).find())||text.contains("رمز کارت را ارسال");
+    }
+    static Category protectedPart(String body){
+        for(String t:normalizeLines(body).split("[\\n؛|!]+")){
+            if(ACCESS.matcher(t).find())return Category.AUTH;
+            if(BILL.matcher(t).find())return Category.PAYMENT;
+            if(PARCEL.matcher(t).find())return Category.DELIVERY;
+            if(HEALTH.matcher(t).find())return Category.MEDICAL;
+            if(PURCHASE.matcher(t).find())return Category.ORDER;
+            if(FINANCE.matcher(t).find())return Category.BANK;
+            if(OFFICIAL.matcher(t).find())return Category.OFFICIAL;
+        }
+        return Category.UNKNOWN;
+    }
+    static Category category(String body,Assessment a){
+        if(a.verdict.reason==Reason.SUSPICIOUS||risk(body))return Category.RISK;
+        Category part=protectedPart(body);
+        if(part!=Category.UNKNOWN)return promoWords(normalizeText(body))>0?Category.MIXED:part;
+        switch(a.verdict.reason){
+            case CODE_OR_BANK:return Category.AUTH;
+            case CONTACT:return Category.PERSONAL;
+            case SERVICE:return Category.ORDER;
+            default:return a.action==Action.REMOVE?Category.ADS:Category.UNKNOWN;
+        }
+    }
+
     static final class Assessment {
         final Action action;
         final Verdict verdict;
         final int score, adjustment;
         int[] parts = new int[8];
         int raw;
+        int reviewThreshold=-1,removeThreshold=-1;
+        String rule="";
+        Action original;
+        Category category=Category.UNKNOWN;
         int confidence() {
+            if(verdict.reason==Reason.CUSTOM || verdict.reason==Reason.BLOCKED_WORD || verdict.reason==Reason.BLOCKED_SENDER)return 0;
             if(action==Action.REVIEW) return 0;
             if(score==0 || score>=85 && adjustment==0) return 2;
             return 1;
         }
         Assessment evidence(int[] values, int sum) { parts = values; raw = sum; return this; }
         Assessment(Action action, Reason reason, int score, int adjustment) {
+            this.original=action;
             this.action = action;
             this.verdict = new Verdict(action == Action.REMOVE, reason);
             this.raw = score;
@@ -91,6 +136,12 @@ final class Rules {
     Assessment assess(String sender, String body, boolean contact, List<String> reviewWords,
                       int reviewAt, int removeAt, java.util.function.IntSupplier feedback) {
         Verdict base = check(sender, body, contact);
+        if(risk(body))return new Assessment(Action.KEEP,Reason.SUSPICIOUS,0,0);
+        if(base.reason!=Reason.CODE_OR_BANK && base.reason!=Reason.CONTACT && base.reason!=Reason.ALLOWED_SENDER
+                &&base.reason!=Reason.ALLOWED_WORD && protectedPart(body)!=Category.UNKNOWN)
+            return new Assessment(Action.KEEP,Reason.SERVICE,0,0);
+        if(base.remove && containsAny(normalizeText(body),reviewWords))
+            return new Assessment(Action.REVIEW,Reason.REVIEW,0,0);
         if (base.reason == Reason.BLOCKED_WORD || base.reason == Reason.BLOCKED_SENDER)
             return new Assessment(Action.REMOVE, base.reason, 100, 0);
         if (!base.remove && base.reason != Reason.NONE && base.reason != Reason.CAUTIOUS)

@@ -32,7 +32,7 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     private Vault(Context c) {
-        super(c, "vault.db", null, 7);
+        super(c, "vault.db", null, 8);
         settings = new Prefs(c);
     }
 
@@ -46,6 +46,7 @@ final class Vault extends SQLiteOpenHelper {
         createInsights(db);
         upgradeSafety(db);
         upgradeSeven(db);
+        upgradeEight(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
@@ -64,8 +65,31 @@ final class Vault extends SQLiteOpenHelper {
             // Old ad snippets may contain sensitive text. Keep titles and timestamps only.
             db.execSQL("UPDATE activity SET detail=''");
         }
+        if(oldV<8&&newV>=8)upgradeEight(db);
     }
 
+    private static void upgradeEight(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE kept_rows(sms INTEGER PRIMARY KEY,stamp INTEGER,sub INTEGER,digest TEXT)");
+        db.execSQL("CREATE TABLE campaigns(shape TEXT,sender TEXT,at INTEGER)");
+        db.execSQL("CREATE INDEX campaign_key ON campaigns(shape,at)");
+        db.execSQL("CREATE TABLE rules_used(code TEXT PRIMARY KEY,n INTEGER,at INTEGER)");
+        db.execSQL("CREATE TABLE decisions(id INTEGER PRIMARY KEY,code TEXT,action TEXT,at INTEGER)");
+        db.execSQL("CREATE TABLE journal(id INTEGER PRIMARY KEY,name TEXT,at INTEGER,settings TEXT)");
+        db.execSQL("CREATE TABLE votes(id INTEGER PRIMARY KEY,pattern TEXT,vote INTEGER,at INTEGER)");
+        db.execSQL("ALTER TABLE history ADD COLUMN actual TEXT");
+        db.execSQL("ALTER TABLE history ADD COLUMN category TEXT");
+    }
+    static String shape(String body){return pattern("",body);}
+    boolean held(String body){return settings.p.getBoolean("hold_"+shape(body),false);}
+    boolean repeated(String sender,String body){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM campaigns WHERE shape=? AND at>?",
+                new String[]{shape(body),Long.toString(System.currentTimeMillis()-604800000L)})){
+            return c.moveToFirst()&&c.getInt(0)>=2;
+        }
+    }
+    void protectRow(SmsStore.Msg m){
+        getWritableDatabase().execSQL("INSERT OR REPLACE INTO kept_rows VALUES(?,?,?,?)",(Object[])identity(m));
+    }
     private static void upgradeSeven(SQLiteDatabase db) {
         db.execSQL("ALTER TABLE removed ADD COLUMN receipt INTEGER NOT NULL DEFAULT -1");
         db.execSQL("ALTER TABLE removed ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
@@ -206,6 +230,9 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     boolean protectedSms(SmsStore.Msg m) {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM kept_rows WHERE "+SAME,identity(m))){
+            if(c.moveToFirst())return true;
+        }
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT fingerprint FROM protected_sms WHERE date=? AND (sub=-1 OR sub=?)",
                 new String[]{Long.toString(m.date), Integer.toString(m.sub)})) {
@@ -356,6 +383,7 @@ final class Vault extends SQLiteOpenHelper {
     private static String snapshot(Rules.Assessment a){
         StringBuilder b=new StringBuilder(a.action.name()+","+a.verdict.reason.name()+","+a.raw+","+a.adjustment);
         for(int n:a.parts)b.append(",").append(n);
+        b.append(",").append(a.reviewThreshold).append(",").append(a.removeThreshold).append(",").append(a.original).append(",").append(a.category).append(",").append(a.rule);
         return b.toString();
     }
     private static Pending saved(SmsStore.Msg m,int score,int adjustment,String data){
@@ -366,11 +394,21 @@ final class Vault extends SQLiteOpenHelper {
             for(int i=0;i<8;i++)parts[i]=Integer.parseInt(f[4+i]);
             row.decision=new Rules.Assessment(Rules.Action.valueOf(f[0]),Rules.Reason.valueOf(f[1]),score,
                 Integer.parseInt(f[3])).evidence(parts,Integer.parseInt(f[2]));
+            if(f.length>=16){
+                row.decision.reviewThreshold=Integer.parseInt(f[12]);row.decision.removeThreshold=Integer.parseInt(f[13]);
+                row.decision.original=Rules.Action.valueOf(f[14]);row.decision.category=Rules.Category.valueOf(f[15]);
+                if(f.length>16)row.decision.rule=f[16];
+            }
         }
         return row;
     }
     void enqueue(SmsStore.Msg m, Rules.Assessment a) {
         if (pending(m)) return;
+        if(a.action==Rules.Action.REMOVE){
+            Rules.Assessment review=new Rules.Assessment(Rules.Action.REVIEW,Rules.Reason.REVIEW,a.score,a.adjustment).evidence(a.parts,a.raw);
+            review.original=a.action;review.category=a.category;review.rule=a.rule;
+            review.reviewThreshold=a.reviewThreshold;review.removeThreshold=a.removeThreshold;a=review;
+        }
         getWritableDatabase().execSQL("INSERT OR REPLACE INTO review VALUES(?,?,?,?,?,?,?)",
                 new Object[]{m.id, m.date, m.sub, MessageIdentity.fingerprint(m.sender,m.body), a.score, a.adjustment,snapshot(a)});
         record("queued");
@@ -696,7 +734,7 @@ final class Vault extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            protect(item);
+            protectRow(m);
             resolve(m);
             record("saved");
             learn(m.sender,m.body,-1,m.sub);

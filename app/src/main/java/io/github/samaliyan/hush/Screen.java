@@ -169,7 +169,9 @@ abstract class Screen extends Activity {
         Prefs p=new Prefs(this);
         text.append(Lang.persian(this)?new String[]{"اطمینان کم","اطمینان متوسط","اطمینان زیاد"}[a.confidence()]:
                 new String[]{"Low confidence","Medium confidence","High confidence"}[a.confidence()]).append("\n");
-        text.append(getString(R.string.bands,p.reviewAt(),p.removeAt()));
+        text.append(getString(R.string.bands,a.reviewThreshold<0?p.reviewAt():a.reviewThreshold,a.removeThreshold<0?p.removeAt():a.removeThreshold));
+        text.append("\n").append(a.category).append(" · ").append(a.original).append(" → ").append(a.action);
+        if(!a.rule.isEmpty())text.append(" #").append(a.rule);
         new android.app.AlertDialog.Builder(this,ui.dialogTheme()).setTitle(R.string.explain)
                 .setMessage(text).setPositiveButton(android.R.string.ok,null).show();
     }

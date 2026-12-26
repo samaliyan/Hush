@@ -183,7 +183,7 @@ public final class ControlActivity extends Screen {
                     onUi(()->toast(l("Check backups","پشتیبان‌ها را بررسی کنید")));return;
                 }
                 Vault.Item item=new Vault.Item();item.sender=m.sender;item.body=m.body;item.date=m.date;item.sub=m.sub;
-                vault.protect(item);vault.cancelDelay(m);
+                vault.protectRow(m);vault.cancelDelay(m);
             }finally{Cleaner.LOCK.unlock();onUi(this::rebuild);}
         },"cancel-delay").start();
     }

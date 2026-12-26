@@ -12,6 +12,7 @@ final class Prefs {
     /** Read-change-write of a value is done under this one lock (every caller makes its own Prefs). */
     private static final Object LOCK = new Object();
     final SharedPreferences p;
+    void failed(){p.edit().putLong("last_error",System.currentTimeMillis()).putLong("failures",p.getLong("failures",0)+1).apply();}
     long delay(){return p.getLong("delay",0);}
     List<String> plans(){return lines("plans");}
     void plans(List<String> value){setLines("plans",value);}
@@ -69,7 +70,7 @@ final class Prefs {
         long end = pauseUntil();
         if (end <= 0 || m.date >= end) return false;
         long start = p.getLong("pause_start",0);
-        if (start < end) return true; // Identical later deliveries cannot release earlier rows.
+        if (start < end) return m.date>=start; // Identical later deliveries cannot release earlier rows.
         long received = p.getLong("last_delivery_time",0);
         return received < end || System.currentTimeMillis() - received > 60000
                 || !p.getString("last_delivery","").equals(MessageIdentity.fingerprint(m.sender,m.body));
@@ -128,7 +129,21 @@ final class Prefs {
     void splitSim(boolean enabled) { p.edit().putBoolean("split_learning",enabled).apply(); }
     boolean muted(String sender) { return p.getBoolean("muted_"+MessageIdentity.fingerprint(sender,""),false); }
     void mute(String sender, boolean value) { p.edit().putBoolean("muted_"+MessageIdentity.fingerprint(sender,""),value).apply(); }
+    static String canonical(String sender){
+        String number=Rules.normalizeNumber(sender);
+        return number.isEmpty()?Rules.normalizeText(sender):number;
+    }
+    void resetSender(String sender){
+        String key=canonical(sender);
+        List<String> a=allowNumbers(),b=blockNumbers();
+        a.removeIf(x->canonical(x).equals(key));b.removeIf(x->canonical(x).equals(key));
+        setAllowNumbers(a);setBlockNumbers(b);
+        List<String> rules=plans();
+        rules.removeIf(x->{String[] f=x.split("[|]",-1);return f.length==12&&!f[1].isEmpty()&&canonical(f[1]).equals(key);});
+        plans(rules);
+    }
     void voteSender(String sender, boolean allow) {
+        resetSender(sender);
         List<String> list = allow ? allowNumbers() : blockNumbers();
         if (!list.contains(sender)) list.add(sender);
         if (allow) setAllowNumbers(list); else setBlockNumbers(list);
@@ -150,7 +165,7 @@ final class Prefs {
     Rules.Assessment assess(Rules rules, Vault vault, String sender, String body, boolean contact, int sub) {
         Rules.Assessment base=rules.assess(sender, body, contact, Rules.normWords(reviewWords()), reviewAt(), removeAt(),
                 () -> learning() ? vault.adjustment(sender, body, sub) : 0);
-        return apply(base,sender,body,sub,System.currentTimeMillis(),plans());
+        return policy(vault,base,sender,body,sub,System.currentTimeMillis(),plans());
     }
 
     static boolean shield(Rules.Assessment a){
@@ -165,19 +180,35 @@ final class Prefs {
     Rules.Assessment at(Rules rules,Vault vault,SmsStore.Msg m,boolean contact,List<String> plans){
         Rules.Assessment base=rules.assess(m.sender,m.body,contact,Rules.normWords(reviewWords()),reviewAt(),removeAt(),
             ()->learning()?vault.adjustment(m.sender,m.body,m.sub):0);
-        return apply(base,m.sender,m.body,m.sub,m.date,plans);
+        return policy(vault,base,m.sender,m.body,m.sub,m.date,plans);
+    }
+
+    private Rules.Assessment policy(Vault vault,Rules.Assessment base,String sender,String body,int sub,long date,List<String> plans){
+        Rules.Assessment out=apply(base,sender,body,sub,date,plans);
+        Rules.Category category=Rules.category(body,base);
+        if(!shield(out)){
+            String mode=p.getString("category_"+category,"");
+            if(p.getBoolean("repeat_only",false)&&out.action==Rules.Action.REMOVE&&!vault.repeated(sender,body))mode="REVIEW";
+            if(vault.held(body))mode="REVIEW";
+            if(mode.equals("KEEP")||mode.equals("REVIEW")&&out.action!=Rules.Action.KEEP){
+                Rules.Assessment changed=new Rules.Assessment(Rules.Action.valueOf(mode),Rules.Reason.CUSTOM,out.score,out.adjustment).evidence(out.parts,out.raw);
+                changed.original=base.action;changed.rule=out.rule;out=changed;
+            }
+        }
+        out.category=category;out.reviewThreshold=reviewAt();out.removeThreshold=removeAt();
+        return out;
     }
 
     // action, sender, prefix, any term, excluded term, domain, SIM, score, start, end, link, type
     static Rules.Assessment apply(Rules.Assessment a,String sender,String body,int sim,long date,List<String> plans){
         if(shield(a)||plans.isEmpty())return a;
-        String t=Rules.normalizeText(body), from=Rules.normalizeText(sender==null?"":sender);
+        String t=Rules.normalizeText(body), from=canonical(sender);
         for(String plan:plans){
             String[] f=plan.split("\\|",-1);
             if(f.length!=12)continue;
             try {
-                if(!f[1].isEmpty()&&!from.equals(Rules.normalizeText(f[1])))continue;
-                if(!f[2].isEmpty()&&!Rules.normalizeNumber(sender).startsWith(f[2]))continue;
+                if(!f[1].isEmpty()&&!from.equals(canonical(f[1])))continue;
+                if(!f[2].isEmpty()&&(Rules.normalizeNumber(f[2]).isEmpty()||!Rules.normalizeNumber(sender).startsWith(Rules.normalizeNumber(f[2]))))continue;
                 if(!f[3].isEmpty()&&!matches(t,f[3]) || !f[4].isEmpty()&&matches(t,f[4]))continue;
                 if(!f[5].isEmpty()&&!java.util.Arrays.asList(Vault.domain(body).split(", ")).contains(f[5]))continue;
                 if(!f[6].isEmpty()&&Integer.parseInt(f[6])!=sim)continue;
@@ -190,7 +221,10 @@ final class Prefs {
                 if(!f[10].isEmpty()&&Vault.domain(body).isEmpty())continue;
                 if(!f[11].isEmpty()&&!a.action.name().equals(f[11]))continue;
                 Rules.Action action=Rules.Action.valueOf(f[0]);
-                return new Rules.Assessment(action,Rules.Reason.CUSTOM,a.score,a.adjustment).evidence(a.parts,a.raw);
+                if(action==Rules.Action.REMOVE&&a.action==Rules.Action.REVIEW)return a;
+                Rules.Assessment result=new Rules.Assessment(action,Rules.Reason.CUSTOM,a.score,a.adjustment).evidence(a.parts,a.raw);
+                result.original=a.action;result.rule=MessageIdentity.fingerprint("",plan).substring(0,8);
+                return result;
             } catch(IllegalArgumentException invalid){continue;}
         }
         return a;

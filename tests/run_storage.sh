@@ -19,4 +19,4 @@ S=app/src/main/java/io/github/samaliyan/hush
 javac --release 17 -encoding UTF-8 -d "$OUT" "$S"/{Cleaner,Rules,MessageIdentity,Vault,Prefs,Restorer,SmsStore,Transfer}.java $(find tests/storage -name '*.java')
 sep=:
 case "$OSTYPE" in msys*|cygwin*) sep=';' ;; esac
-(cd "$OUT" && java --enable-native-access=ALL-UNNAMED -cp ".${sep}*" io.github.samaliyan.hush.StorageTest && java --enable-native-access=ALL-UNNAMED -cp ".${sep}*" io.github.samaliyan.hush.Release22Test)
+(cd "$OUT" && java --enable-native-access=ALL-UNNAMED -cp ".${sep}*" io.github.samaliyan.hush.StorageTest && java --enable-native-access=ALL-UNNAMED -cp ".${sep}*" io.github.samaliyan.hush.Release22Test && java --enable-native-access=ALL-UNNAMED -cp ".${sep}*" io.github.samaliyan.hush.Release23Test)

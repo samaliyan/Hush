@@ -244,13 +244,14 @@ final class Cleaner {
         Result r = new Result();
         Prefs prefs = new Prefs(c);
         SmsStore store = new SmsStore(c);
-        if (!store.canRead()) return r;
+        prefs.p.edit().putLong("last_attempt",System.currentTimeMillis()).apply();
+        if (!store.canRead()){prefs.failed();return r;}
         if (!lock(maxWaitMs)) return r;
         try {
             Vault vault = Vault.get(c);
             vault.reconcile(store);
             vault.syncQueue(store);
-            if(store.canRead())prefs.p.edit().putLong("last_check",System.currentTimeMillis()).apply();
+
             if(!prefs.enabled() && prefs.pauseUntil()>System.currentTimeMillis()) {
                 long id=store.maxId();
                 if(id>prefs.baselineId()) prefs.setActive(System.currentTimeMillis(),id);
@@ -271,7 +272,7 @@ final class Cleaner {
             for (int page = 0; page < (maxWaitMs < 0 ? 4 : 1); page++) {
                 if (!prefs.enabled() || prefs.activeSince() != since) break;
                 List<SmsStore.Msg> msgs = store.after(baseline, prefs.baselineDate(), before, AUTO_ROWS);
-                if (msgs == null) break;
+                if (msgs == null){prefs.failed();return r;}
                 long next = msgs.size() < AUTO_ROWS ? Long.MAX_VALUE : msgs.get(msgs.size() - 1).id;
                 msgs.removeIf(m -> m.date < since - LATE_DELIVERY_MS);
                 Result part = removeLocked(c, classify(c, msgs, true), 0, since);
@@ -284,6 +285,8 @@ final class Cleaner {
                 if (next == Long.MAX_VALUE) break;
                 before = next;
             }
+            if(r.denied>0)prefs.failed();
+            else prefs.p.edit().putLong("last_check",System.currentTimeMillis()).putLong("failures",0).apply();
         } finally {
             LOCK.unlock();
         }
