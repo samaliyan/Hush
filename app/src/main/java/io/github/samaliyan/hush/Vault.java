@@ -69,6 +69,11 @@ final class Vault extends SQLiteOpenHelper {
     private static void upgradeSeven(SQLiteDatabase db) {
         db.execSQL("ALTER TABLE removed ADD COLUMN receipt INTEGER NOT NULL DEFAULT -1");
         db.execSQL("ALTER TABLE removed ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE review ADD COLUMN evidence TEXT");
+        db.execSQL("ALTER TABLE simulation ADD COLUMN evidence TEXT");
+        db.execSQL("ALTER TABLE feedback ADD COLUMN positives INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE feedback ADD COLUMN negatives INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("CREATE TABLE undo AS SELECT * FROM feedback WHERE 0");
         db.execSQL("CREATE TABLE delay (sms INTEGER PRIMARY KEY,stamp INTEGER,digest TEXT,sub INTEGER,due INTEGER)");
         db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY,sender TEXT,sub INTEGER,kind TEXT,at INTEGER)");
     }
@@ -323,6 +328,7 @@ final class Vault extends SQLiteOpenHelper {
     static final class Pending {
         final SmsStore.Msg msg;
         final int score, adjustment;
+        Rules.Assessment decision;
         Pending(SmsStore.Msg m, int score, int adjustment) {
             this.msg = m;
             this.score = score;
@@ -343,10 +349,26 @@ final class Vault extends SQLiteOpenHelper {
         }
     }
 
+    private static String snapshot(Rules.Assessment a){
+        StringBuilder b=new StringBuilder(a.action.name()+","+a.verdict.reason.name()+","+a.raw+","+a.adjustment);
+        for(int n:a.parts)b.append(",").append(n);
+        return b.toString();
+    }
+    private static Pending saved(SmsStore.Msg m,int score,int adjustment,String data){
+        Pending row=new Pending(m,score,adjustment);
+        if(data!=null){
+            String[] f=data.split(",");
+            int[] parts=new int[8];
+            for(int i=0;i<8;i++)parts[i]=Integer.parseInt(f[4+i]);
+            row.decision=new Rules.Assessment(Rules.Action.valueOf(f[0]),Rules.Reason.valueOf(f[1]),score,
+                Integer.parseInt(f[3])).evidence(parts,Integer.parseInt(f[2]));
+        }
+        return row;
+    }
     void enqueue(SmsStore.Msg m, Rules.Assessment a) {
         if (pending(m)) return;
-        getWritableDatabase().execSQL("INSERT OR REPLACE INTO review VALUES(?,?,?,?,?,?)",
-                new Object[]{m.id, m.date, m.sub, MessageIdentity.fingerprint(m.sender,m.body), a.score, a.adjustment});
+        getWritableDatabase().execSQL("INSERT OR REPLACE INTO review VALUES(?,?,?,?,?,?,?)",
+                new Object[]{m.id, m.date, m.sub, MessageIdentity.fingerprint(m.sender,m.body), a.score, a.adjustment,snapshot(a)});
         record("queued");
     }
 
@@ -385,26 +407,38 @@ final class Vault extends SQLiteOpenHelper {
 
     /** Read actual text only on demand. A failed provider query must not discard a decision. */
     List<Pending> waiting(SmsStore store, int limit) {
-        List<Pending> result = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT sms, stamp, sub, digest, score, adjustment FROM review ORDER BY stamp DESC,sms DESC", null)) {
-            while (result.size() < limit && c.moveToNext()) {
-                List<SmsStore.Msg> row = store.byId(c.getLong(0));
-                if (row == null) throw new IllegalStateException("SMS unavailable");
-                SmsStore.Msg m = row.isEmpty() ? null : row.get(0);
-                if (m == null || m.date != c.getLong(1) || m.sub != c.getInt(2)
-                        || !MessageIdentity.fingerprint(m.sender,m.body).equals(c.getString(3)) || protectedSms(m)) {
-                    getWritableDatabase().delete("review", SAME, new String[]{Long.toString(c.getLong(0)),
-                            Long.toString(c.getLong(1)), Integer.toString(c.getInt(2)), c.getString(3)});
-                } else result.add(new Pending(m, c.getInt(4), c.getInt(5)));
+        return page(store,limit,0,false,false,x->true);
+    }
+
+    List<Pending> page(SmsStore store,int limit,int skip,boolean oldest,boolean score,java.util.function.Predicate<Pending> filter){
+        List<Pending> rows=new ArrayList<>();
+        String order=score?"score DESC, stamp DESC":oldest?"stamp ASC":"stamp DESC";
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT sms,stamp,sub,digest,score,adjustment,evidence FROM review ORDER BY "+order+",sms DESC",null)){
+            while(rows.size()<limit){
+                List<String[]> refs=new ArrayList<>();
+                while(refs.size()<64 && c.moveToNext())refs.add(new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6)});
+                if(refs.isEmpty())break;
+                java.util.Map<Long,SmsStore.Msg> found=store.batchRows(refs);
+                if(found==null)throw new IllegalStateException("SMS unavailable");
+                for(String[] ref:refs){
+                    SmsStore.Msg m=found.get(Long.parseLong(ref[0]));
+                    String[] key=java.util.Arrays.copyOf(ref,4);
+                    if(m==null||!java.util.Arrays.equals(identity(m),key)||protectedSms(m)){
+                        getWritableDatabase().delete("review",SAME,key);continue;
+                    }
+                    Pending item=saved(m,Integer.parseInt(ref[4]),Integer.parseInt(ref[5]),ref[6]);
+                    if(filter.test(item)&&skip--<=0)rows.add(item);
+                    if(rows.size()==limit)break;
+                }
+                if(refs.size()<64)break;
             }
         }
-        return result;
+        return rows;
     }
 
     static final class PatternInfo {
         String key, sender, domain;
-        int balance, sub, votes;
+        int balance, sub, votes, positives, negatives;
         long touched;
         boolean disabled;
     }
@@ -448,7 +482,9 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     void learn(String sender,String body,int vote) { learn(sender,body,vote,-1); }
+    static final ThreadLocal<Boolean> suppress=new ThreadLocal<>();
     void learn(String sender,String body,int vote,int sub) {
+        if(Boolean.TRUE.equals(suppress.get()))return;
         if (!settings.learning() || settings.muted(sender)) return;
         try { updatePattern(sender,body,vote,sub); }
         catch (RuntimeException unavailable) { android.util.Log.w("Hush","Could not save local feedback"); }
@@ -461,19 +497,40 @@ final class Vault extends SQLiteOpenHelper {
         long now = System.currentTimeMillis();
         db.execSQL("INSERT OR IGNORE INTO feedback(pattern,balance,touched,sender,domain,sub) VALUES(?,0,?,?,?,?)",
                 new Object[]{key,now,sender==null?"":sender,domain(body),slot});
+        vote(db,key,vote,now);
+    }
+    private void vote(SQLiteDatabase db,String key,int vote,long now){
+        boolean own=!db.inTransaction();
+        if(own)db.beginTransaction();
+        try{
+        db.delete("undo",null,null);
+        db.execSQL("INSERT INTO undo SELECT * FROM feedback WHERE pattern=?",new Object[]{key});
+        db.execSQL("UPDATE feedback SET positives=positives+?, negatives=negatives+? WHERE pattern=? AND disabled=0",
+            new Object[]{vote>0?1:0,vote<0?1:0,key});
         db.execSQL("UPDATE feedback SET balance=MAX(-3,MIN(3,(CASE WHEN touched<? THEN 0 WHEN touched<? THEN balance/4 WHEN touched<? THEN balance/2 WHEN touched<? THEN balance*3/4 ELSE balance END)+?)),"
                 + "votes=votes+1,touched=? WHERE pattern=? AND disabled=0",
                 new Object[]{now-180*86400000L,now-90*86400000L,now-60*86400000L,now-30*86400000L,vote,now,key});
         db.execSQL("DELETE FROM feedback WHERE rowid IN (SELECT rowid FROM feedback ORDER BY touched DESC,rowid DESC LIMIT -1 OFFSET 2000)");
+        if(own)db.setTransactionSuccessful();
+        }finally{if(own)db.endTransaction();}
+    }
+
+    void undo(){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            db.execSQL("INSERT OR REPLACE INTO feedback SELECT * FROM undo WHERE votes>0");
+            db.execSQL("DELETE FROM feedback WHERE pattern IN (SELECT pattern FROM undo WHERE votes=0)");
+            db.delete("undo",null,null);db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
     }
 
     List<PatternInfo> patterns() {
         List<PatternInfo> out = new ArrayList<>();
-        try (Cursor c=getReadableDatabase().rawQuery("SELECT pattern,sender,domain,sub,balance,votes,touched,disabled FROM feedback ORDER BY touched DESC",null)) {
+        try (Cursor c=getReadableDatabase().rawQuery("SELECT pattern,sender,domain,sub,balance,votes,touched,disabled,positives,negatives FROM feedback ORDER BY touched DESC",null)) {
             while(c.moveToNext()) {
                 PatternInfo p=new PatternInfo();
                 p.key=c.getString(0); p.sender=c.getString(1); p.domain=c.getString(2); p.sub=c.getInt(3);
-                p.balance=c.getInt(4); p.votes=c.getInt(5); p.touched=c.getLong(6); p.disabled=c.getInt(7)!=0;
+                p.balance=c.getInt(4); p.votes=c.getInt(5); p.touched=c.getLong(6); p.disabled=c.getInt(7)!=0;p.positives=c.getInt(8);p.negatives=c.getInt(9);
                 out.add(p);
             }
         }
@@ -481,8 +538,7 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     void correct(String key,int vote) {
-        getWritableDatabase().execSQL("UPDATE feedback SET balance=MAX(-3,MIN(3,balance+?)),touched=?,votes=votes+1 WHERE pattern=?",
-                new Object[]{vote,System.currentTimeMillis(),key});
+        vote(getWritableDatabase(),key,vote,System.currentTimeMillis());
     }
 
     void forget(String key) {
@@ -491,6 +547,7 @@ final class Vault extends SQLiteOpenHelper {
         try(Cursor c=db.rawQuery("SELECT sender FROM feedback WHERE pattern=?",new String[]{key})) {
             if(c.moveToFirst()) sender=c.getString(0);
         }
+        db.delete("undo","pattern=?",new String[]{key});
         db.delete("feedback","pattern=?",new String[]{key});
         if(sender!=null && settings.muted(sender)) {
             try(Cursor c=db.rawQuery("SELECT 1 FROM feedback WHERE sender=?",new String[]{sender})) {
@@ -501,6 +558,7 @@ final class Vault extends SQLiteOpenHelper {
 
     void forget() {
         for (PatternInfo item:patterns()) if(settings.muted(item.sender)) settings.mute(item.sender,false);
+        getWritableDatabase().delete("undo",null,null);
         getWritableDatabase().delete("feedback", null, null);
     }
 
@@ -551,8 +609,8 @@ final class Vault extends SQLiteOpenHelper {
     void clearReport() { getWritableDatabase().delete("history",null,null); getWritableDatabase().delete("daily", null, null); }
 
     void simulate(SmsStore.Msg m, Rules.Assessment a) {
-        getWritableDatabase().execSQL("INSERT OR IGNORE INTO simulation VALUES(?,?,?,?,?)",
-                new Object[]{m.id,m.date,MessageIdentity.fingerprint(m.sender,m.body),a.action.name(),a.score});
+        getWritableDatabase().execSQL("INSERT OR IGNORE INTO simulation VALUES(?,?,?,?,?,?)",
+                new Object[]{m.id,m.date,MessageIdentity.fingerprint(m.sender,m.body),a.action.name(),a.score,snapshot(a)});
     }
 
     int simulated(String action) {
@@ -565,14 +623,20 @@ final class Vault extends SQLiteOpenHelper {
 
     List<Pending> simulatedRows(SmsStore store,String action,int limit) {
         List<Pending> rows=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT sms,stamp,digest,score FROM simulation WHERE action=? ORDER BY stamp DESC",
-                new String[]{action})) {
-            while(rows.size()<limit && c.moveToNext()) {
-                List<SmsStore.Msg> found=store.byId(c.getLong(0));
-                if(found==null || found.isEmpty()) continue;
-                SmsStore.Msg m=found.get(0);
-                if(c.getLong(1)==m.date && c.getString(2).equals(MessageIdentity.fingerprint(m.sender,m.body)))
-                    rows.add(new Pending(m,c.getInt(3),0));
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT sms,stamp,digest,score,evidence FROM simulation WHERE action=? ORDER BY stamp DESC",new String[]{action})){
+            while(rows.size()<limit){
+                List<String[]> refs=new ArrayList<>();
+                while(refs.size()<64&&c.moveToNext())refs.add(new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4)});
+                if(refs.isEmpty())break;
+                java.util.Map<Long,SmsStore.Msg> found=store.batchRows(refs);
+                if(found==null)throw new IllegalStateException("SMS unavailable");
+                for(String[] ref:refs){
+                    SmsStore.Msg m=found.get(Long.parseLong(ref[0]));
+                    if(m!=null&&m.date==Long.parseLong(ref[1])&&ref[2].equals(MessageIdentity.fingerprint(m.sender,m.body)))
+                        rows.add(saved(m,Integer.parseInt(ref[3]),0,ref[4]));
+                    if(rows.size()==limit)break;
+                }
+                if(refs.size()<64)break;
             }
         }
         return rows;

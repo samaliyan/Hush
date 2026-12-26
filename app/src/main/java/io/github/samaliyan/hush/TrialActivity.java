@@ -49,14 +49,17 @@ public final class TrialActivity extends Screen {
         String action=ACTIONS[page];
         int max=limit;
         new Thread(()->{
-            List<Vault.Pending> rows=vault.simulatedRows(new SmsStore(this),action,max+1);
+            List<Vault.Pending> rows;
+            try{rows=vault.simulatedRows(new SmsStore(this),action,max+1);}
+            catch(RuntimeException e){onUi(()->content.addView(ui.text(getString(R.string.review_failed),14,ui.warn,Ui.REGULAR)));return;}
             onUi(()->{
                 if(token!=request) return;
+                if(rows.size()<=max)content.addView(ui.text((Lang.persian(this)?"در صندوق / کل  ":"In inbox / historical  ")+rows.size()+" / "+vault.simulated(action),14,ui.sub,Ui.REGULAR));
                 for(Vault.Pending r:rows.subList(0,Math.min(rows.size(),max))) {
                     LinearLayout card=ui.card();
                     card.addView(ui.messageText(r.msg.sender+" · "+r.score+"/100",15,ui.text,2));
                     card.addView(ui.messageText(r.msg.body,14,ui.sub,4));
-                    card.addView(ui.softButton(getString(R.string.explain),v->explain(r.msg)));
+                    card.addView(ui.softButton(getString(R.string.explain),v->{if(r.decision!=null)explain(r.decision);else explain(r.msg);}));
                     content.addView(card,ui.matchWrap(8));
                 }
                 if(rows.size()>max) content.addView(ui.softButton(getString(R.string.review_more),v->{limit+=30;rebuild();}));

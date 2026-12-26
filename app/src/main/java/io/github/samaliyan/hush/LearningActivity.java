@@ -13,6 +13,7 @@ public final class LearningActivity extends Screen {
         content.addView(ui.text(getString(R.string.decay_hint),14,ui.sub,Ui.REGULAR));
         content.addView(ui.switchRow(getString(R.string.split_sim),getString(R.string.split_hint),prefs.splitSim(),
                 (v,on)->{ Cleaner.startFromNow(this); prefs.splitSim(on); rebuild(); }));
+        content.addView(ui.softButton(Lang.persian(this)?"بازگردانی آخرین رأی":"Undo last vote",v->{vault.undo();Cleaner.startFromNow(this);rebuild();}));
         List<Vault.PatternInfo> data=vault.patterns();
         for(Vault.PatternInfo item:data.subList(0,Math.min(limit,data.size()))) {
             LinearLayout card=ui.card();
@@ -23,6 +24,7 @@ public final class LearningActivity extends Screen {
             boolean muted=prefs.muted(item.sender);
             int effect=item.disabled || muted || !prefs.learning()?0:Vault.decayed(item.balance,System.currentTimeMillis()-item.touched);
             card.addView(ui.text(getString(R.string.learning_info,item.votes,effect,when(item.touched)),14,ui.sub,Ui.REGULAR));
+            card.addView(ui.text("＋ "+item.positives+"   − "+item.negatives,14,ui.sub,Ui.REGULAR));
             card.addView(ui.softButton(getString(R.string.adjust),v->{
                 String[] options={getString(R.string.vote_keep),getString(R.string.vote_remove),
                         getString(muted?R.string.unmute_sender:R.string.mute_sender),getString(R.string.forget_one)};

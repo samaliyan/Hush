@@ -17,19 +17,16 @@ public final class ReviewActivity extends Screen {
     private Integer sim;
     private final java.util.Set<Long> selected=new java.util.HashSet<>();
 
-    private List<Vault.Pending> filtered() {
-        List<Vault.Pending> result=new java.util.ArrayList<>();
-        if(rows==null) return result;
-        for(Vault.Pending r:rows) {
-            SmsStore.Msg m=r.msg;
-            if(sim!=null && m.sub!=sim || r.score<minimum) continue;
-            if(!pattern.isEmpty() && !pattern.equals(Vault.pattern(m.sender,m.body))) continue;
-            if(!Rules.normalizeText(m.sender+" "+m.body).contains(query)) continue;
-            result.add(r);
-        }
-        if(byScore) result.sort((a,b)->Integer.compare(b.score,a.score));
-        else if(oldest) java.util.Collections.reverse(result);
-        return result;
+    private int skip;
+    private void reload(){skip=0;refresh(null,false);}
+    private boolean matches(Vault.Pending r){
+        SmsStore.Msg m=r.msg;
+        return (sim==null||m.sub==sim)&&r.score>=minimum
+            &&(pattern.isEmpty()||pattern.equals(Vault.pattern(m.sender,m.body)))
+            &&Rules.normalizeText(m.sender+" "+m.body).contains(query);
+    }
+    private List<Vault.Pending> filtered(){
+        return rows==null?new java.util.ArrayList<>():new java.util.ArrayList<>(rows.subList(0,Math.min(limit,rows.size())));
     }
 
     private void tools() {
@@ -40,24 +37,24 @@ public final class ReviewActivity extends Screen {
                 field.setHint(options[0]);
                 field.setText(query);
                 new AlertDialog.Builder(this,ui.dialogTheme()).setTitle(options[0]).setView(field)
-                        .setPositiveButton(R.string.apply_choice,(x,y)->{query=Rules.normalizeText(field.getText().toString());rebuild();}).show();
+                        .setPositiveButton(R.string.apply_choice,(x,y)->{query=Rules.normalizeText(field.getText().toString());reload();}).show();
             } else if(i==1) {
                 new AlertDialog.Builder(this,ui.dialogTheme()).setTitle(options[1])
                         .setItems(new String[]{"0+","35+","50+","60+","75+","90+"},(x,y)->{
-                            minimum=new int[]{0,35,50,60,75,90}[y]; rebuild();
+                            minimum=new int[]{0,35,50,60,75,90}[y]; reload();
                         }).show();
             } else if(i==2) {
                 java.util.Set<Integer> ids=new java.util.TreeSet<>();
-                for(Vault.Pending r:rows) ids.add(r.msg.sub);
+                ids.addAll(new SmsStore(this).subscriptions());
                 Integer[] values=ids.toArray(new Integer[0]);
                 String[] labels=new String[values.length];
                 for(int n=0;n<values.length;n++) labels[n]=Lang.sim(this,values[n]);
-                new AlertDialog.Builder(this,ui.dialogTheme()).setItems(labels,(x,y)->{sim=values[y];rebuild();}).show();
+                new AlertDialog.Builder(this,ui.dialogTheme()).setItems(labels,(x,y)->{sim=values[y];reload();}).show();
             } else {
                 if(i==3 || i==4) { oldest=i==3;byScore=i==4; }
                 if(i==5) for(Vault.Pending row:filtered()) selected.add(row.msg.id);
                 if(i==6) { query="";pattern="";minimum=0;sim=null;oldest=false;byScore=false;selected.clear(); }
-                rebuild();
+                if(i==5)rebuild();else reload();
             }
         }).show();
     }
@@ -75,10 +72,13 @@ public final class ReviewActivity extends Screen {
                     Context app=getApplicationContext();
                     new Thread(()->{
                         int done=0;
+                        java.util.Set<String> seen=new java.util.HashSet<>();
                         for(Vault.Pending row:list) {
+                            Vault.suppress.set(!seen.add(Vault.pattern(row.msg.sender,row.msg.body)+"|"+row.msg.sub));
                             try { if(Cleaner.decide(app,row.msg,remove)) done++; }
                             catch(RuntimeException ignored) { /* include in failure count */ }
                         }
+                        Vault.suppress.remove();
                         int n=done;
                         onUi(()->{
                             loading=false;selected.clear();
@@ -93,7 +93,7 @@ public final class ReviewActivity extends Screen {
         if(m.sender==null || m.sender.trim().isEmpty()) return;
         String[] choices={getString(R.string.allow_senders),getString(R.string.block_senders),getString(R.string.similar)};
         new AlertDialog.Builder(this,ui.dialogTheme()).setTitle(m.sender).setItems(choices,(d,i)->{
-            if(i==2) { pattern=Vault.pattern(m.sender,m.body); rebuild(); return; }
+            if(i==2) { pattern=Vault.pattern(m.sender,m.body); reload(); return; }
             new AlertDialog.Builder(this,ui.dialogTheme()).setTitle(choices[i])
                     .setMessage(getString(R.string.sender_future,m.sender))
                     .setPositiveButton(R.string.apply_choice,(a,b)->{
@@ -122,7 +122,7 @@ public final class ReviewActivity extends Screen {
             List<Vault.Pending> data = null;
             try {
                 if (target != null) ok = Cleaner.decide(app, target, remove);
-                data = Vault.get(app).waiting(new SmsStore(app), Integer.MAX_VALUE);
+                data=Vault.get(app).page(new SmsStore(app),limit+1,skip,oldest,byScore,this::matches);
             } catch (RuntimeException unavailable) {
                 // Leave the item in the queue when its identity or a successful backup is uncertain.
             }
@@ -178,12 +178,12 @@ public final class ReviewActivity extends Screen {
                                 .setPositiveButton(R.string.remove, (d, w) -> refresh(m, true))
                                 .setNegativeButton(R.string.cancel, null).show()), ui.matchWrap(6));
                 card.addView(ui.row(getString(R.string.sender_tools),null,null,v->sender(m)));
-                card.addView(ui.row(getString(R.string.explain),null,null,v->explain(m)));
+                card.addView(ui.row(getString(R.string.explain),null,null,v->{if(item.decision!=null)explain(item.decision);else explain(m);}));
                 content.addView(card, ui.matchWrap(12));
             }
-            if (visible.size() > limit) content.addView(ui.softButton(getString(R.string.review_more), v -> {
-                limit += 30;
-                rebuild();
+            if(skip>0)content.addView(ui.softButton(Lang.persian(this)?"قبلی":"Previous",v->{skip-=limit;refresh(null,false);}));
+            if (rows.size() > limit) content.addView(ui.softButton(getString(R.string.review_more), v -> {
+                skip+=limit;refresh(null,false);
             }), ui.matchWrap(12));
         }
         if (!loading) content.addView(ui.softButton(getString(R.string.refresh_review),

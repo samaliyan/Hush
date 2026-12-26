@@ -6,9 +6,11 @@ import java.sql.*;
 
 public class SQLiteDatabase {
     private boolean success;
-    public void beginTransaction() { success=false; execSQL("BEGIN"); }
+    private boolean active;
+    public boolean inTransaction(){return active;}
+    public void beginTransaction() { active=true;success=false; execSQL("BEGIN"); }
     public void setTransactionSuccessful() { success=true; }
-    public void endTransaction() { execSQL(success ? "COMMIT" : "ROLLBACK"); }
+    public void endTransaction() { active=false;execSQL(success ? "COMMIT" : "ROLLBACK"); }
     private final Connection db;
     public SQLiteDatabase() {
         try { db = DriverManager.getConnection("jdbc:sqlite::memory:"); }

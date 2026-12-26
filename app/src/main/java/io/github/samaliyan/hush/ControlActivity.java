@@ -274,9 +274,9 @@ public final class ControlActivity extends Screen {
     void health(){
         SmsStore store=new SmsStore(this);
         String[] labels=l("Read SMS|Receive SMS|Remove SMS|Contacts|Notifications|Battery exemption|Notification listener","خواندن پیامک|دریافت پیامک|حذف پیامک|مخاطبان|اعلان|معافیت باتری|دسترسی اعلان‌ها").split("\\|");
-        boolean[] checks={store.canRead(),checkSelfPermission(android.Manifest.permission.RECEIVE_SMS)==0,store.canWrite(),store.canReadContacts(),
+        boolean[] checks={store.canRead(),checkSelfPermission(android.Manifest.permission.RECEIVE_SMS)==android.content.pm.PackageManager.PERMISSION_GRANTED,store.canWrite(),store.canReadContacts(),
             getSystemService(NotificationManager.class).areNotificationsEnabled(),getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()),
-            getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(this,NotifListener.class))};
+            NotifListener.connected()};
         for(int i=0;i<labels.length;i++)note((checks[i]?"✓  ":"—  ")+labels[i]);
         long last=prefs.p.getLong("last_check",0);
         note(l("Last check ","آخرین بررسی ")+(last==0?"—":when(last)));

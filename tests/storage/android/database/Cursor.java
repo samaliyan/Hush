@@ -19,6 +19,6 @@ public class Cursor implements AutoCloseable {
     public boolean isNull(int i) { return rows.get(pos)[i] == null; }
     public long getLong(int i) { return isNull(i) ? 0 : ((Number)rows.get(pos)[i]).longValue(); }
     public int getInt(int i) { return (int)getLong(i); }
-    public String getString(int i) { return (String)rows.get(pos)[i]; }
+    public String getString(int i) { return isNull(i)?null:String.valueOf(rows.get(pos)[i]); }
     public void close() {}
 }
