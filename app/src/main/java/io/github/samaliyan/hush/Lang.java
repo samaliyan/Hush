@@ -38,6 +38,7 @@ final class Lang {
     static int reason(Rules.Reason r) {
         switch (r) {
             case ALLOWED_SENDER: return R.string.why_allowed_sender;
+            case CUSTOM: return R.string.advanced_reason;
             case REVIEW: return R.string.review_reason;
             case PROTECTED: return R.string.protected_decision;
             case LEARNED: return R.string.learned_reason;

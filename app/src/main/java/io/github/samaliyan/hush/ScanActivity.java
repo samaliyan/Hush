@@ -26,7 +26,7 @@ public final class ScanActivity extends Screen {
             SmsStore.Msg m=kept?scan.kept.get(n):scan.review.get(n).msg;
             LinearLayout card=ui.card();
             card.addView(ui.messageText(m.sender+" · "+when(m.date),15,ui.text,2));
-            card.addView(ui.messageText(m.body,14,ui.sub,4));
+            card.addView(preview(m.body,14,ui.sub,4));
             card.addView(ui.softButton(getString(R.string.explain),v->explain(m)));
             if(!kept && !new Prefs(this).trial()) card.addView(ui.softButton(getString(R.string.queue_one),v->{
                 v.setEnabled(false);

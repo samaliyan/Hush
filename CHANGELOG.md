@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2
+
+- Verify each restored copy against its own SMS row. Keep ambiguous operations for review. Protect paused messages and recognize reused inbox IDs.
+- Protect more Persian bank, recovery, delivery and service messages. Inspect confidence and saved decisions in paged quarantine and dry run.
+- Open Advanced controls for priority rules, local previews, removal delays, manual review, sender history and device health.
+- Search, pin and restore selected copies. Retain backups for up to 90 days. Compare periods and inspect trends by sender, SIM and hour.
+- Age votes independently, undo the last vote and limit repeated batch training. Enable optional device authentication, preview masking and encrypted settings transfer.
+
 ## 2.1
 
 - Protect recognized bank transactions, login codes and service confirmations before block rules. Use whole-word matching by default and choose other matching modes.

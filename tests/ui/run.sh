@@ -104,6 +104,17 @@ if [ "$API" -ne 35 ]; then
   back
   tap "Health check"
   expect "Check database"
+  tap "Check database"
+  back
+  scroll_to "Trends"
+  tap "Trends"
+  expect "Current / previous period"
+  back
+  scroll_to "Privacy and transfer"
+  tap "Privacy and transfer"
+  expect "App lock"
+  scroll_to "Encrypted export"
+  expect "Encrypted export"
   log "API $API smoke checks complete"
   exit "$FAILS"
 fi

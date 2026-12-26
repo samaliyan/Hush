@@ -133,7 +133,7 @@ public final class RemovedActivity extends Screen {
         lp.setMarginStart(ui.dp(10));
         top.addView(restore, lp);
         c.addView(top);
-        TextView body = ui.messageText(new Prefs(this).p.getBoolean("hide",false)?"••••":i.body, 14, ui.text, 6);
+        TextView body = preview(i.body, 14, ui.text, 6);
         body.setPadding(0, ui.dp(8), 0, 0);
         c.addView(body);
         return c;

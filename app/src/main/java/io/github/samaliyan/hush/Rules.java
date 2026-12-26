@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 final class Rules {
 
     enum Reason {
+        CUSTOM("Advanced rule"),
         ALLOWED_SENDER("Sender is on your Allow list"),
         CONTACT("Sender is in your contacts"),
         ALLOWED_WORD("Contains an allowed word"),

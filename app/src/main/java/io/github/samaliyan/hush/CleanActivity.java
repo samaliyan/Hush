@@ -229,7 +229,7 @@ public final class CleanActivity extends Screen {
         texts.addView(ui.text(when(f.msg.date) + "  ·  " + Lang.sim(this, f.msg.sub) + "  ·  " + getString(Lang.reason(f.verdict.reason)), 12, ui.sub, Ui.REGULAR));
         top.addView(texts, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         c.addView(top);
-        TextView body = ui.messageText(f.msg.body, 14, ui.text, 4);
+        TextView body = preview(f.msg.body, 14, ui.text, 4);
         body.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), 0);
         c.addView(body);
         c.setOnClickListener(v -> {

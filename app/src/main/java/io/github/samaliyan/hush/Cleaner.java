@@ -353,7 +353,9 @@ final class Cleaner {
                 Prefs prefs = new Prefs(c);
                 SmsStore.Contact contact = store.contact(m.sender);
                 Rules.Verdict latest = prefs.rules().check(m.sender,m.body,false);
-                if (contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED
+                Rules.Assessment current=prefs.at(prefs.rules(),vault,row.get(0),false,prefs.plans());
+                if (Prefs.shield(current) || prefs.protectedSims().contains(row.get(0).sub)
+                        || contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED
                         || latest.reason == Rules.Reason.ALLOWED_SENDER || latest.reason == Rules.Reason.ALLOWED_WORD
                         || latest.reason == Rules.Reason.CODE_OR_BANK || latest.reason == Rules.Reason.SERVICE
                         || latest.reason == Rules.Reason.SUSPICIOUS) return false;
@@ -413,7 +415,7 @@ final class Cleaner {
                 r.denied++;
                 continue;           // never remove a text without a copy
             }
-            if (since != 0 && (!prefs.enabled() || prefs.activeSince() != since)) {
+            if (prefs.trial() || (since != 0 && (!prefs.enabled() || prefs.activeSince() != since))) {
                 vault.delete(copy);
                 break;
             }

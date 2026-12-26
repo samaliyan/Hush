@@ -22,7 +22,7 @@ public final class LearningActivity extends Screen {
             if(!item.domain.isEmpty()) card.addView(ui.messageText(item.domain,14,ui.sub,3));
             if(item.sub>=0) card.addView(ui.text(Lang.sim(this,item.sub),13,ui.sub,Ui.REGULAR));
             boolean muted=prefs.muted(item.sender);
-            int effect=item.disabled || muted || !prefs.learning()?0:Vault.decayed(item.balance,System.currentTimeMillis()-item.touched);
+            int effect=item.disabled || muted || !prefs.learning()?0:item.effect;
             card.addView(ui.text(getString(R.string.learning_info,item.votes,effect,when(item.touched)),14,ui.sub,Ui.REGULAR));
             card.addView(ui.text("＋ "+item.positives+"   − "+item.negatives,14,ui.sub,Ui.REGULAR));
             card.addView(ui.softButton(getString(R.string.adjust),v->{

@@ -69,7 +69,7 @@ final class Prefs {
         long end = pauseUntil();
         if (end <= 0 || m.date >= end) return false;
         long start = p.getLong("pause_start",0);
-        if (start < end) return m.date >= start; // Identical later deliveries cannot release earlier rows.
+        if (start < end) return true; // Identical later deliveries cannot release earlier rows.
         long received = p.getLong("last_delivery_time",0);
         return received < end || System.currentTimeMillis() - received > 60000
                 || !p.getString("last_delivery","").equals(MessageIdentity.fingerprint(m.sender,m.body));
@@ -154,6 +154,7 @@ final class Prefs {
     }
 
     static boolean shield(Rules.Assessment a){
+        if(a.verdict.reason==Rules.Reason.CUSTOM)return a.action==Rules.Action.KEEP;
         switch(a.verdict.reason){
             case CONTACT: case CODE_OR_BANK: case SERVICE: case SUSPICIOUS: case PROTECTED:
             case ALLOWED_SENDER: case ALLOWED_WORD: return true;
@@ -189,14 +190,13 @@ final class Prefs {
                 if(!f[10].isEmpty()&&Vault.domain(body).isEmpty())continue;
                 if(!f[11].isEmpty()&&!a.action.name().equals(f[11]))continue;
                 Rules.Action action=Rules.Action.valueOf(f[0]);
-                return new Rules.Assessment(action,action==Rules.Action.KEEP?Rules.Reason.ALLOWED_WORD:
-                    action==Rules.Action.REVIEW?Rules.Reason.REVIEW:Rules.Reason.BLOCKED_WORD,a.score,a.adjustment).evidence(a.parts,a.raw);
+                return new Rules.Assessment(action,Rules.Reason.CUSTOM,a.score,a.adjustment).evidence(a.parts,a.raw);
             } catch(IllegalArgumentException invalid){continue;}
         }
         return a;
     }
     private static boolean matches(String t,String list){
-        for(String term:list.split("[،,]"))if(!term.trim().isEmpty()&&t.contains(Rules.normalizeText(term.trim())))return true;
+        for(String term:list.split("[،,]"))if(!Rules.normalizeText(term.trim()).isEmpty()&&t.contains(Rules.normalizeText(term.trim())))return true;
         return false;
     }
 

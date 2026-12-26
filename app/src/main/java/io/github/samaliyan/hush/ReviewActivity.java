@@ -170,7 +170,7 @@ public final class ReviewActivity extends Screen {
                 card.addView(box);
                 card.addView(ui.text(getString(R.string.points, item.score, item.adjustment), 14, ui.warn, Ui.MEDIUM));
                 card.addView(ui.text(when(m.date) + " · " + Lang.sim(this, m.sub), 13, ui.sub, Ui.REGULAR));
-                card.addView(ui.messageText(m.body == null ? "" : m.body, 15, ui.text, 0), ui.matchWrap(10));
+                card.addView(preview(m.body == null ? "" : m.body, 15, ui.text, 0), ui.matchWrap(10));
                 card.addView(ui.button(getString(R.string.keep_one), v -> refresh(m, false)), ui.matchWrap(12));
                 if(!trial) card.addView(ui.softButton(getString(R.string.remove_review), v ->
                         new AlertDialog.Builder(this, ui.dialogTheme()).setTitle(R.string.confirm_review)

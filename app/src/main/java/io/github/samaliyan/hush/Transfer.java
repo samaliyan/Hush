@@ -44,7 +44,7 @@ final class Transfer {
             }
         }else{
             Properties props=new Properties();props.load(new ByteArrayInputStream(result));
-            android.content.SharedPreferences.Editor e=p.p.edit();
+            var e=p.p.edit();
             for(String name:TEXT)e.putString(name,props.getProperty(name,""));
             for(String name:FLAGS)e.putBoolean(name,Boolean.parseBoolean(props.getProperty(name)));
             String[] limits=props.getProperty("thresholds").split(",");

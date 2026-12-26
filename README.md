@@ -22,13 +22,23 @@ Login codes, bank texts, notices about your orders, bills and appointments, text
 are kept, also with an unsubscribe code. No filter is perfect: a notice with an unsubscribe code and no word that Hush
 knows can still be removed.
 Only texts that arrive after setup are removed automatically; older ones only through "Clean up old texts".
-Removed texts can be restored for 7, 14 or 30 days (7 by default).
+Removed texts can be restored for 7, 14, 30, 60 or 90 days (7 by default).
 The detection lab previews the rules without touching your inbox. Balanced keeps the 1.7 defaults.
 Gentle requires more evidence. Strict also catches offers with links from non-mobile senders when smart detection is on.
 Timed pauses last 1, 4 or 24 hours. Messages dated during the pause stay in the inbox.
 SIM protection excludes selected Android subscription IDs from automatic removal. The list comes from SMS records,
 not slot numbers. If you replace a SIM or Android assigns a new ID, check your selections again.
 Manual cleanup remains available for excluded SIMs. Activity can be filtered by period and warnings. The app is in English and Persian.
+
+## Advanced controls in 2.2
+
+Open **Advanced controls** under Messages. Prioritized rules match sender, number prefix, text, domain, subscription ID, score, local hour, link presence and original decision. Separate alternative phrases with commas. The preview checks up to 1,250 recent inbox rows and counts conflicting outcomes in that sample. The first matching rule applies after protected decisions. Confidence labels are heuristics. They are not measured probabilities.
+
+Removal is immediate by default. Delays are minimum waits and Android may schedule a later sweep. Pending items can be kept in the delay screen. Manual mode sends new removal candidates to quarantine. Select-all applies to the current quarantine page. Pin a backup to exclude it from expiry and bulk clearing. When Android cannot confirm a restored row, the backup remains available. Check the inbox before retrying.
+
+Sender history stores sender, time, SIM and classification locally for up to 90 days, including classifications made while paused. Trends count those classifications separately from actual removals. No SMS bodies are in this history. Clear history and reports under Privacy and transfer. The daily activity log has separate controls. Individual training votes age independently, with up to three active votes per pattern. New positive and negative counters start at upgrade.
+
+Optional app lock uses strong biometrics or the device credential on Android 11+, and the device credential on older releases. Preview masking blocks screenshots and hides message previews until tapped. Encrypted export transfers the rule lists, advanced rules, detection options, thresholds, delay and retention settings. It excludes SMS, learning, history, device lock and SIM exclusions. Import replaces those settings. Keep the passphrase separately.
 
 ## Safety and testing in 2.1
 

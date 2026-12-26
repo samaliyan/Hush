@@ -4,6 +4,7 @@
 
     <!-- Read new texts and the message store. Removing needs the extra "write SMS" switch, given once from a
          computer (see SetupActivity); Hush never becomes the default messaging app and never sends texts. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.WRITE_SMS"

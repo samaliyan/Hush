@@ -10,7 +10,8 @@ import java.util.*;
 public final class ControlActivity extends Screen {
     private Prefs prefs;
     private Vault vault;
-    private String q="",from="";
+    private String q="";
+    private int generation;
     private int page, offset;
     private final Set<Long> chosen=new HashSet<>();
     private String l(String en,String fa){return Lang.persian(this)?fa:en;}
@@ -31,6 +32,7 @@ public final class ControlActivity extends Screen {
     }
     void go(int n){startActivity(new Intent(this,ControlActivity.class).putExtra("page",n));}
     @Override void build(){
+        generation++;
         prefs=new Prefs(this);vault=Vault.get(this);page=getIntent().getIntExtra("page",0);
         switch(page){
             case 1: rules();break;
@@ -96,12 +98,18 @@ public final class ControlActivity extends Screen {
             for(int i=1;i<=9;i++)f[i]=fields[i].getText().toString().trim().replace("|","").replace("\n","").toLowerCase(Locale.ROOT);
             f[10]=link.isChecked()?"1":"";f[11]=type.getSelectedItemPosition()==0?"":action(type.getSelectedItemPosition()-1);
             try{
-                if(String.join("",f).isEmpty()||f[8].isEmpty()!=f[9].isEmpty()||!f[2].matches("[0-9]*"))throw new IllegalArgumentException();
+                if(String.join("",f).isEmpty()||(!f[1].isEmpty()&&Rules.normalizeText(f[1]).isEmpty())||f[8].isEmpty()!=f[9].isEmpty()||!f[2].matches("[0-9]*"))throw new IllegalArgumentException();
                 for(int i=6;i<=9;i++)if(!f[i].isEmpty()){
                     int x=Integer.parseInt(f[i]);if(x<0||x>(i==6?Integer.MAX_VALUE:i==7?100:23))throw new IllegalArgumentException();
                 }
             }catch(IllegalArgumentException ex){toast(l("Check rule conditions","شرایط قانون را بررسی کنید"));return;}
-            choose(title(),actions(),n->{f[0]=action(n);preview(String.join("|",f),true);});
+            choose(title(),actions(),n->{
+                f[0]=action(n);
+                if(n==2&&f[1].isEmpty()&&f[2].isEmpty()&&f[3].isEmpty()&&f[5].isEmpty()&&f[7].isEmpty()&&!"REMOVE".equals(f[11])){
+                    toast(l("Add a sender, prefix, phrase, domain or score before removing","برای حذف، فرستنده، پیش‌شماره، عبارت، دامنه یا امتیاز مشخص کنید"));return;
+                }
+                preview(String.join("|",f),true);
+            });
         }).setNegativeButton(R.string.cancel,null).show();
     }
     void preview(String plan,boolean add){
@@ -125,7 +133,7 @@ public final class ControlActivity extends Screen {
             String result=text+"\n"+l("Conflicts in sample","تداخل در نمونه")+" "+conflicts+"\n"+l("No changes to messages","پیام‌ها تغییر نکردند");
             onUi(()->{
                 AlertDialog.Builder b=dialog(l("Preview","پیش‌نمایش")).setMessage(result).setNegativeButton(R.string.cancel,null);
-                if(add)b.setPositiveButton(l("Save first","ذخیره با اولویت اول"),(d,w)->{
+                if(add&&store.canRead())b.setPositiveButton(l("Save first","ذخیره با اولویت اول"),(d,w)->{
                     plans.remove(plan);plans.add(0,plan);save(plans);
                 });b.show();
             });
@@ -146,29 +154,45 @@ public final class ControlActivity extends Screen {
         note(l("Android may run later. Tap a pending sender to keep the text. Manual decisions appear in Quarantine.",
             "اجرای اندروید ممکن است دیرتر باشد. برای لغو حذف روی فرستنده بزنید. تصمیم‌های دستی در قرنطینه‌اند."));
         button(l("Refresh queue","تازه‌سازی صف"),this::rebuild);
-        try(Cursor c=query("SELECT sms,stamp,sub,digest,due FROM delay ORDER BY due LIMIT 100")){
-            while(c.moveToNext()){
-                long id=c.getLong(0),stamp=c.getLong(1);int sim=c.getInt(2);String digest=c.getString(3);
-                List<SmsStore.Msg> rows=new SmsStore(this).byId(id);
-                if(rows==null||rows.isEmpty())continue;
-                SmsStore.Msg m=rows.get(0);
-                if(m.date!=stamp||sim!=m.sub||!digest.equals(MessageIdentity.fingerprint(m.sender,m.body)))continue;
-                button(m.sender+" · "+date("HH:mm:ss",c.getLong(4)),()->confirm(l("Cancel removal?","حذف لغو شود؟"),()->{
-                    Cleaner.LOCK.lock();
-                    try{
-                        Vault.Item item=new Vault.Item();item.sender=m.sender;item.body=m.body;item.date=m.date;item.sub=m.sub;
-                        vault.protect(item);vault.cancelDelay(m);
-                    }finally{Cleaner.LOCK.unlock();}
-                    rebuild();
-                }));
+        int token=generation;
+        new Thread(()->{
+            List<String[]> refs=new ArrayList<>();
+            try(Cursor c=query("SELECT sms,stamp,sub,digest,due FROM delay ORDER BY due LIMIT 100")){
+                while(c.moveToNext())refs.add(new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4)});
             }
-        }
+            if(refs.isEmpty())return;
+            Map<Long,SmsStore.Msg> found=new SmsStore(this).batchRows(refs);
+            if(found==null)return;
+            onUi(()->{
+                if(token!=generation)return;
+                for(String[] ref:refs){
+                    SmsStore.Msg m=found.get(Long.parseLong(ref[0]));
+                    if(m==null||m.date!=Long.parseLong(ref[1])||m.sub!=Integer.parseInt(ref[2])
+                            ||!ref[3].equals(MessageIdentity.fingerprint(m.sender,m.body)))continue;
+                    button(m.sender+" · "+date("HH:mm:ss",Long.parseLong(ref[4])),()->confirm(l("Cancel removal?","حذف لغو شود؟"),()->cancel(m)));
+                }
+            });
+        },"delayed").start();
+    }
+    void cancel(SmsStore.Msg m){
+        new Thread(()->{
+            Cleaner.LOCK.lock();
+            try{
+                List<SmsStore.Msg> rows=new SmsStore(this).byId(m.id);
+                if(rows==null||rows.isEmpty()||!Cleaner.same(rows.get(0),m.sender,m.body,m.date,m.sub)){
+                    onUi(()->toast(l("Check backups","پشتیبان‌ها را بررسی کنید")));return;
+                }
+                Vault.Item item=new Vault.Item();item.sender=m.sender;item.body=m.body;item.date=m.date;item.sub=m.sub;
+                vault.protect(item);vault.cancelDelay(m);
+            }finally{Cleaner.LOCK.unlock();onUi(this::rebuild);}
+        },"cancel-delay").start();
     }
     Cursor query(String sql,String...args){return vault.getReadableDatabase().rawQuery(sql,args);}
     void senders(){
         try(Cursor c=query("SELECT sender,COUNT(*),SUM(kind='REMOVE'),SUM(kind='KEEP'),SUM(kind='REVIEW') FROM history WHERE sender IS NOT NULL GROUP BY sender ORDER BY 2 DESC LIMIT 50 OFFSET "+offset)){
             while(c.moveToNext()){
                 String sender=c.getString(0);
+                if(sender.trim().isEmpty()||sender.contains("|")||sender.contains("\n"))continue;
                 note(sender+" · "+c.getInt(1)+"\n"+actions()[2]+" "+c.getInt(2)+"   "+actions()[0]+" "+c.getInt(3)+"   "+actions()[1]+" "+c.getInt(4));
                 button(l("Sender options","گزینه‌های فرستنده"),()->choose(sender,new String[]{l("History","تاریخچه"),l("Allow","مجاز"),l("Review all","قرنطینه"),l("Only ads","فقط تبلیغات"),l("Forget learning","حذف یادگیری"),sections()[1]},k->{
                     if(k==0){
@@ -194,8 +218,8 @@ public final class ControlActivity extends Screen {
         pages();
     }
     void pages(){
-        if(offset>0)button(l("Previous","قبلی"),()->{offset-=50;rebuild();});
-        button(l("Next","بعدی"),()->{offset+=50;rebuild();});
+        if(offset>0)button(l("Previous","قبلی"),()->{offset-=50;chosen.clear();rebuild();});
+        button(l("Next","بعدی"),()->{offset+=50;chosen.clear();rebuild();});
     }
 
     private String sim="",day="";
@@ -245,8 +269,8 @@ public final class ControlActivity extends Screen {
         button(span+" "+l("days","روز"),()->choose(title(),new String[]{"7","30","45"},i->{span=new int[]{7,30,45}[i];rebuild();}));
         note(l("Current / previous period","بازه فعلی / قبلی"));
         Map<String,int[]> data=vault.report(2*span);
-        String[] keys={"received","removed","restored","confirmed","queued","learned_change"};
-        String[] names=l("Received|Removed|Restored|Confirmed|Queued|Learning changed decision","دریافتی|حذف|بازیابی|تأیید|قرنطینه|تغییر تصمیم با یادگیری").split("\\|");
+        String[] keys={"received","removed","restored","confirmed","queued","learned_change","saved"};
+        String[] names=l("Received|Removed|Restored|Confirmed|Queued|Learning changed decision|Kept by user","دریافتی|حذف|بازیابی|تأیید|قرنطینه|تغییر تصمیم با یادگیری|نگهداری توسط کاربر").split("\\|");
         for(int j=0;j<keys.length;j++){
             int[] series=data.get(keys[j]);int now=0,old=0;
             if(series!=null)for(int i=0;i<series.length;i++){if(i<span)old+=series[i];else now+=series[i];}
@@ -300,8 +324,10 @@ public final class ControlActivity extends Screen {
         content.addView(ui.switchRow(l("Hide previews and screenshots","مخفی کردن پیش‌نمایش و تصویر صفحه"),null,prefs.p.getBoolean("hide",false),(b,on)->{
             prefs.p.edit().putBoolean("hide",on).apply();finishAffinity();
         }));
-        button(l("Clear activity and reports","پاک کردن فعالیت و گزارش‌ها"),()->confirm(title(),()->{vault.clearReport();vault.getWritableDatabase().delete("activity",null,null);}));
+        button(l("Clear activity","پاک کردن فعالیت"),()->confirm(title(),()->vault.getWritableDatabase().delete("activity",null,null)));
+        button(l("Clear reports and sender history","پاک کردن گزارش‌ها و سابقه فرستنده"),()->confirm(title(),vault::clearReport));
         button(l("Clear learning","پاک کردن یادگیری"),()->confirm(title(),vault::forget));
+        note(l("Sender decisions stay on this phone for up to 90 days. Tap a masked preview to reveal it.","سابقهٔ تصمیم‌های فرستنده تا ۹۰ روز روی گوشی می‌ماند. برای نمایش متن مخفی روی آن بزنید."));
         note(l("Transfer rules and preferences only. Use a long unique passphrase.","فقط قوانین و تنظیمات منتقل می‌شوند. از گذرواژهٔ طولانی و یکتا استفاده کنید."));
         button(l("Encrypted export","خروجی رمزگذاری‌شده"),()->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"Hush.settings"),42));
         button(l("Import settings","ورود تنظیمات"),()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),43));

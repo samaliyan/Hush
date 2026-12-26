@@ -413,4 +413,5 @@
         <item>متن دقیق پیامک</item>
     </string-array>
     <string name="protected_decision">قبلاً این پیامک را نگه داشته یا بازگردانده‌اید</string>
+    <string name="advanced_reason">مطابق قانون پیشرفته</string>
 </resources>

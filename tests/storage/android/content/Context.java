@@ -17,6 +17,9 @@ public class Context {
         inbox.execSQL("CREATE TABLE sms (_id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT, body TEXT, date INTEGER,"
                 +"date_sent INTEGER, sub_id INTEGER, read INTEGER, seen INTEGER, type INTEGER)");
     }
+    public final java.io.ByteArrayOutputStream settings=new java.io.ByteArrayOutputStream();
+    public java.io.OutputStream openOutputStream(Uri uri,String mode){settings.reset();return settings;}
+    public java.io.InputStream openInputStream(Uri uri){return new java.io.ByteArrayInputStream(settings.toByteArray());}
     public Context getApplicationContext() { return this; }
     public Context getContentResolver() { return this; }
     public Context getResources() { return this; }

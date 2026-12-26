@@ -49,7 +49,7 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
-        if(oldV<7 && newV>=7 && oldV>=6) upgradeSeven(db);
+        if(oldV==6 && newV>=7) upgradeSeven(db);
         if (oldV < 2) createActivity(db);
         if (oldV < 3) {
             db.execSQL("ALTER TABLE removed ADD COLUMN batch INTEGER NOT NULL DEFAULT 0");
@@ -73,9 +73,12 @@ final class Vault extends SQLiteOpenHelper {
         db.execSQL("ALTER TABLE simulation ADD COLUMN evidence TEXT");
         db.execSQL("ALTER TABLE feedback ADD COLUMN positives INTEGER NOT NULL DEFAULT 0");
         db.execSQL("ALTER TABLE feedback ADD COLUMN negatives INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE feedback ADD COLUMN stamps TEXT NOT NULL DEFAULT ''");
         db.execSQL("CREATE TABLE undo AS SELECT * FROM feedback WHERE 0");
         db.execSQL("CREATE TABLE delay (sms INTEGER PRIMARY KEY,stamp INTEGER,digest TEXT,sub INTEGER,due INTEGER)");
         db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY,sender TEXT,sub INTEGER,kind TEXT,at INTEGER)");
+        db.execSQL("CREATE INDEX history_time ON history(at)");
+        db.execSQL("CREATE INDEX history_sender ON history(sender,id)");
     }
 
     private static void upgradeSafety(SQLiteDatabase db) {
@@ -313,6 +316,7 @@ final class Vault extends SQLiteOpenHelper {
         db.delete("removed", "pinned=0 AND pending=0 AND restore_base<0 AND removed_at < ?", new String[]{Long.toString(now - settings.retention() * 86_400_000L)});
         db.delete("history","at<?",new String[]{Long.toString(now-90*86400000L)});
         db.delete("delay","due<?",new String[]{Long.toString(now-86400000L)});
+        db.delete("undo","touched<?",new String[]{Long.toString(now-180*86400000L)});
         db.delete("feedback","touched<?",new String[]{Long.toString(now-180*86400000L)});
         db.delete("daily", "day < ?", new String[]{Long.toString(today() - 89)});
         db.delete("activity", "time < ?", new String[]{Long.toString(now - 30 * 24L * 3600_000L)});
@@ -391,8 +395,7 @@ final class Vault extends SQLiteOpenHelper {
             checkedSms=Long.parseLong(ref[0]);
             SmsStore.Msg row=live.get(checkedSms);
             if(row==null || !java.util.Arrays.equals(identity(row),ref) || settings.protectedSims().contains(row.sub)
-                    || settings.rules().check(row.sender,row.body,false).reason==Rules.Reason.ALLOWED_SENDER
-                    || settings.rules().check(row.sender,row.body,false).reason==Rules.Reason.ALLOWED_WORD
+                    || Prefs.shield(settings.at(settings.rules(),this,row,false,settings.plans()))
                     || store.contact(row.sender)==SmsStore.Contact.YES)
                 getWritableDatabase().delete("review",SAME,ref);
         }
@@ -438,7 +441,7 @@ final class Vault extends SQLiteOpenHelper {
 
     static final class PatternInfo {
         String key, sender, domain;
-        int balance, sub, votes, positives, negatives;
+        int balance, sub, votes, positives, negatives, effect;
         long touched;
         boolean disabled;
     }
@@ -472,12 +475,23 @@ final class Vault extends SQLiteOpenHelper {
         return balance * percent / 10;
     }
 
+    private static List<Long> timestamps(int balance,long touched,String stamps){
+        List<Long> out=new ArrayList<>();
+        if(stamps!=null&&!stamps.isEmpty())for(String stamp:stamps.split(","))out.add(Math.min(touched,Long.parseLong(stamp)));
+        while(out.size()<Math.abs(balance))out.add(touched);
+        return out;
+    }
+    private static int effect(int balance,long touched,String stamps){
+        long now=System.currentTimeMillis();int weight=0;
+        for(long stamp:timestamps(balance,touched,stamps))weight+=decayed(10,now-stamp);
+        return Integer.signum(balance)*weight/10;
+    }
     int adjustment(String sender,String body) { return adjustment(sender,body,-1); }
     int adjustment(String sender,String body,int sub) {
         if (settings.muted(sender)) return 0;
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT balance,touched FROM feedback WHERE pattern=? AND disabled=0",
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT balance,touched,stamps FROM feedback WHERE pattern=? AND disabled=0",
                 new String[]{pattern(sender,body,settings.splitSim()?sub:-1)})) {
-            return c.moveToFirst() ? decayed(c.getInt(0), System.currentTimeMillis()-c.getLong(1)) : 0;
+            return c.moveToFirst() ? effect(c.getInt(0),c.getLong(1),c.getString(2)) : 0;
         }
     }
 
@@ -507,9 +521,22 @@ final class Vault extends SQLiteOpenHelper {
         db.execSQL("INSERT INTO undo SELECT * FROM feedback WHERE pattern=?",new Object[]{key});
         db.execSQL("UPDATE feedback SET positives=positives+?, negatives=negatives+? WHERE pattern=? AND disabled=0",
             new Object[]{vote>0?1:0,vote<0?1:0,key});
-        db.execSQL("UPDATE feedback SET balance=MAX(-3,MIN(3,(CASE WHEN touched<? THEN 0 WHEN touched<? THEN balance/4 WHEN touched<? THEN balance/2 WHEN touched<? THEN balance*3/4 ELSE balance END)+?)),"
-                + "votes=votes+1,touched=? WHERE pattern=? AND disabled=0",
-                new Object[]{now-180*86400000L,now-90*86400000L,now-60*86400000L,now-30*86400000L,vote,now,key});
+        try(Cursor row=db.rawQuery("SELECT balance,touched,stamps FROM undo WHERE disabled=0",null)){
+            if(row.moveToFirst()){
+                int balance=row.getInt(0);
+                List<Long> stamps=timestamps(balance,row.getLong(1),row.getString(2));
+                stamps.removeIf(stamp->now-stamp>=180*86400000L);
+                if(!stamps.isEmpty()&&Integer.signum(balance)!=vote)stamps.remove(stamps.size()-1);
+                else{
+                    if(stamps.size()==3)stamps.remove(0);
+                    stamps.add(now);balance=vote;
+                }
+                StringBuilder encoded=new StringBuilder();
+                for(long stamp:stamps){if(encoded.length()>0)encoded.append(",");encoded.append(stamp);}
+                db.execSQL("UPDATE feedback SET balance=?,stamps=?,votes=votes+1,touched=? WHERE pattern=?",
+                    new Object[]{Integer.signum(balance)*stamps.size(),encoded.toString(),now,key});
+            }
+        }
         db.execSQL("DELETE FROM feedback WHERE rowid IN (SELECT rowid FROM feedback ORDER BY touched DESC,rowid DESC LIMIT -1 OFFSET 2000)");
         if(own)db.setTransactionSuccessful();
         }finally{if(own)db.endTransaction();}
@@ -526,11 +553,11 @@ final class Vault extends SQLiteOpenHelper {
 
     List<PatternInfo> patterns() {
         List<PatternInfo> out = new ArrayList<>();
-        try (Cursor c=getReadableDatabase().rawQuery("SELECT pattern,sender,domain,sub,balance,votes,touched,disabled,positives,negatives FROM feedback ORDER BY touched DESC",null)) {
+        try (Cursor c=getReadableDatabase().rawQuery("SELECT pattern,sender,domain,sub,balance,votes,touched,disabled,positives,negatives,stamps FROM feedback ORDER BY touched DESC",null)) {
             while(c.moveToNext()) {
                 PatternInfo p=new PatternInfo();
                 p.key=c.getString(0); p.sender=c.getString(1); p.domain=c.getString(2); p.sub=c.getInt(3);
-                p.balance=c.getInt(4); p.votes=c.getInt(5); p.touched=c.getLong(6); p.disabled=c.getInt(7)!=0;p.positives=c.getInt(8);p.negatives=c.getInt(9);
+                p.balance=c.getInt(4); p.votes=c.getInt(5); p.touched=c.getLong(6); p.disabled=c.getInt(7)!=0;p.positives=c.getInt(8);p.negatives=c.getInt(9);p.effect=effect(p.balance,p.touched,c.getString(10));
                 out.add(p);
             }
         }
@@ -692,7 +719,7 @@ final class Vault extends SQLiteOpenHelper {
             if(!c.moveToFirst() || (row=c.getLong(0))<0) return false;
         }
         List<SmsStore.Msg> found=store.byId(row);
-        return found!=null && !found.isEmpty() && Cleaner.same(found.get(0),i.sender,i.body,i.date,i.sub);
+        return found!=null && !found.isEmpty() && Cleaner.same(found.get(0),i.sender,i.body,i.date,i.sub<0?found.get(0).sub:i.sub);
     }
     void receipt(Item i,long row) {
         getWritableDatabase().execSQL("UPDATE removed SET receipt=? WHERE _id=?",new Object[]{row,i.id});

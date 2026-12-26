@@ -293,6 +293,7 @@ public final class MainActivity extends Screen {
         new AlertDialog.Builder(this, ui.dialogTheme()).setTitle(R.string.pause_timer)
                 .setItems(times, (dialog, index) -> {
                     int hours = new int[]{1, 4, 24}[index];
+                    fromNow();
                     prefs.pauseUntil(System.currentTimeMillis() + hours * 3600_000L);
                     rebuild();
                 })

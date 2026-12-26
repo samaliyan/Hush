@@ -36,9 +36,25 @@ abstract class Screen extends Activity {
         if(prefs.p.getBoolean("hide",false)||prefs.p.getBoolean("lock",false))
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         if(prefs.p.getBoolean("lock",false)&&!unlocked){
-            getWindow().getDecorView().setVisibility(android.view.View.INVISIBLE);
+            scroll.setVisibility(android.view.View.INVISIBLE);
             if(prompting)return;
             prompting=true;
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Hush")
+                    .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                            |android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    .build().authenticate(new android.os.CancellationSignal(),getMainExecutor(),
+                        new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                            @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result){
+                                if(isDestroyed()||isFinishing())return;
+                                prompting=false;unlocked=true;scroll.setVisibility(android.view.View.VISIBLE);
+                            }
+                            @Override public void onAuthenticationError(int code,CharSequence reason){
+                                if(!isDestroyed()&&!isFinishing())finishAffinity();
+                            }
+                        });
+                return;
+            }
             android.app.KeyguardManager manager=getSystemService(android.app.KeyguardManager.class);
             android.content.Intent prompt=manager.createConfirmDeviceCredentialIntent("Hush",null);
             if(prompt==null){finishAffinity();return;}
@@ -55,7 +71,7 @@ abstract class Screen extends Activity {
         prompting=false;
         if(result!=RESULT_OK){finishAffinity();return;}
         unlocked=true;
-        getWindow().getDecorView().setVisibility(android.view.View.VISIBLE);
+        scroll.setVisibility(android.view.View.VISIBLE);
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -133,6 +149,13 @@ abstract class Screen extends Activity {
     private static boolean sameDay(java.util.Calendar a, java.util.Calendar b) {
         return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR)
                 && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
+    }
+
+    TextView preview(String body,int size,int color,int lines){
+        boolean hide=new Prefs(this).p.getBoolean("hide",false);
+        TextView text=ui.messageText(hide?"••••":body,size,color,lines);
+        if(hide)text.setOnClickListener(v->text.setText("••••".contentEquals(text.getText())?body:"••••"));
+        return text;
     }
 
     void explain(Rules.Assessment a) {
