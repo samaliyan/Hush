@@ -103,6 +103,7 @@ if [ "$API" -ne 35 ]; then
   expect "Search and filter"
   back
   tap "Health check"
+  scroll_to "Check database"
   expect "Check database"
   tap "Check database"
   back
@@ -115,6 +116,23 @@ if [ "$API" -ne 35 ]; then
   expect "App lock"
   scroll_to "Encrypted export"
   expect "Encrypted export"
+  back
+  scroll_to "Profiles and categories"
+  tap "Profiles and categories"
+  expect "Balanced"
+  expect "Repeat ads only"
+  back
+  scroll_to "Recovery center"
+  tap "Recovery center"
+  expect "Check operations"
+  back
+  scroll_to "Campaigns"
+  tap "Campaigns"
+  expect "Campaigns"
+  back
+  scroll_to "Change history"
+  tap "Change history"
+  expect "Undo message removals"
   log "API $API smoke checks complete"
   exit "$FAILS"
 fi
@@ -512,6 +530,11 @@ tap "Search, filter and select"
 expect "Highest score first"
 back; back
 
+# Mixed transactions must stay even when they end in an ad.
+send 10001234 "کد دریافت کالا ۵۸۶۲ تخفیف ویژه لغو11"
+expect_kept "کد دریافت کالا"
+send 10001234 "Your code is AB12CD sale today unsubscribe"
+expect_kept "Your code is AB12CD"
 # 12. Persian screens, right to left
 open_app; scroll_top
 scroll_to "Language"

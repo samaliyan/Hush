@@ -57,7 +57,7 @@ public final class TrialActivity extends Screen {
                 if(rows.size()<=max)content.addView(ui.text((Lang.persian(this)?"در صندوق / کل  ":"In inbox / historical  ")+rows.size()+" / "+vault.simulated(action),14,ui.sub,Ui.REGULAR));
                 for(Vault.Pending r:rows.subList(0,Math.min(rows.size(),max))) {
                     LinearLayout card=ui.card();
-                    card.addView(ui.messageText(r.msg.sender+" · "+r.score+"/100",15,ui.text,2));
+                    card.addView(ui.messageText(mask(r.msg.sender)+" · "+r.score+"/100",15,ui.text,2));
                     card.addView(preview(r.msg.body,14,ui.sub,4));
                     card.addView(ui.softButton(getString(R.string.explain),v->{if(r.decision!=null)explain(r.decision);else explain(r.msg);}));
                     content.addView(card,ui.matchWrap(8));

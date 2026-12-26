@@ -5,7 +5,7 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
 class Lang { static Context wrap(Context c) { return c; } }
-class Notices { static void review(Context c) {} }
+class Notices { static void delayed(Context c) {} static void review(Context c) {} }
 class NotifListener { static void cancelMatching() {} }
 class R {
     static class string { static int log_found_by, log_could_not, your_sms_app; }

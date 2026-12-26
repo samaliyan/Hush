@@ -41,6 +41,11 @@ final class Notices {
         p.setStopNoticeShown(true);
     }
 
+    static void delayed(Context c){
+        try{show(c,4,"Hush",Lang.persian(c)?"پیام در انتظار حذف":"Text awaiting removal",MainActivity.class);}
+        catch(RuntimeException ignored){}
+    }
+
     static void review(Context c) {
         Context t = Lang.wrap(c);
         try { show(c, 3, t.getString(R.string.quarantine), t.getString(R.string.new_pending), ReviewActivity.class); }

@@ -220,8 +220,10 @@ final class Cleaner {
                     vault.enqueue(m,decision);
                     continue;
                 }
+                boolean tell=prefs.p.getBoolean("delay_alert",false)&&!vault.delayed(m);
                 long wait=vault.defer(m,prefs.delay());
-                if(wait>0){ SweepJob.wake(c,wait);continue; }
+                if(tell)Notices.delayed(c);
+                SweepJob.wake(c,Math.max(1000,wait));continue;
             }
             out.add(new Found(m, v));
         }
@@ -264,6 +266,24 @@ final class Cleaner {
                 return r;
             }
             long since = prefs.activeSince();
+            if(!prefs.trial()&&prefs.delay()>0){
+                List<SmsStore.Msg> due=vault.due(store,System.currentTimeMillis());
+                if(due==null){prefs.failed();return r;}
+                for(SmsStore.Msg m:due){
+                    SmsStore.Contact contact=store.contact(m.sender);
+                    if(contact==SmsStore.Contact.FAILED){vault.postpone(m,60000);continue;}
+                    Rules.Assessment decision=prefs.at(prefs.rules(),vault,m,contact==SmsStore.Contact.YES,prefs.plans());
+                    if(!prefs.accepts(m)||vault.protectedSms(m)||vault.pending(m)||prefs.legacyRestored(m)
+                            ||contactProtects(contact,decision.verdict,m.sender)||decision.action!=Rules.Action.REMOVE){
+                        if(decision.action==Rules.Action.REVIEW&&prefs.accepts(m)&&!vault.protectedSms(m))vault.enqueue(m,decision);
+                        vault.cancelDelay(m);continue;
+                    }
+                    Result one=removeLocked(c,java.util.Collections.singletonList(new Found(m,decision.verdict)),0,since);
+                    if(one.removed==0)vault.postpone(m,60000);
+                    r.removed+=one.removed;r.denied+=one.denied;r.bodies.addAll(one.bodies);r.deniedBodies.addAll(one.deniedBodies);
+                }
+                long wait=vault.nextDelay();if(wait>0)SweepJob.wake(c,wait);
+            }
             long baseline = prefs.baselineId();
             long resume = prefs.scanBefore();
             long before = Long.MAX_VALUE;
@@ -363,7 +383,7 @@ final class Cleaner {
                         || latest.reason == Rules.Reason.CODE_OR_BANK || latest.reason == Rules.Reason.SERVICE
                         || latest.reason == Rules.Reason.SUSPICIOUS) return false;
                 Found found = new Found(row.get(0), new Rules.Verdict(true, Rules.Reason.REVIEW));
-                if (removeLocked(c, java.util.Collections.singletonList(found), 0, 0).removed != 1) return false;
+                if (removeLocked(c, java.util.Collections.singletonList(found), Vault.group.get()==null?0:Vault.group.get(), 0).removed != 1) return false;
             } else {
                 Vault.Item keep = new Vault.Item();
                 keep.sender = m.sender;

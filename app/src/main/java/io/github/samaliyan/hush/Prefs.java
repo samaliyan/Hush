@@ -14,7 +14,12 @@ final class Prefs {
     final SharedPreferences p;
     void failed(){p.edit().putLong("last_error",System.currentTimeMillis()).putLong("failures",p.getLong("failures",0)+1).apply();}
     long delay(){return p.getLong("delay",0);}
-    List<String> plans(){return lines("plans");}
+    List<String> allPlans(){return lines("plans");}
+    List<String> plans(){
+        List<String> out=allPlans();
+        out.removeIf(plan->p.getBoolean("off_"+MessageIdentity.fingerprint("",plan).substring(0,8),false));
+        return out;
+    }
     void plans(List<String> value){setLines("plans",value);}
 
 
@@ -99,8 +104,13 @@ final class Prefs {
     List<String> allowWords() { return lines("allow_words"); }
     List<String> blockWords() { return lines("block_words"); }
 
-    void setAllowNumbers(List<String> v) { setLines("allow_numbers", v); }
-    void setBlockNumbers(List<String> v) { setLines("block_numbers", v); }
+    void setAllowNumbers(List<String> v) { setExclusive("allow_numbers","block_numbers",v); }
+    private void setExclusive(String primary,String other,List<String> items){
+        List<String> opposite=lines(other);
+        for(String item:items)opposite.removeIf(x->canonical(x).equals(canonical(item)));
+        setLines(other,opposite);setLines(primary,items);
+    }
+    void setBlockNumbers(List<String> v) { setExclusive("block_numbers","allow_numbers",v); }
     void setAllowWords(List<String> v) { setLines("allow_words", v); }
     void setBlockWords(List<String> v) { setLines("block_words", v); }
 
@@ -138,7 +148,7 @@ final class Prefs {
         List<String> a=allowNumbers(),b=blockNumbers();
         a.removeIf(x->canonical(x).equals(key));b.removeIf(x->canonical(x).equals(key));
         setAllowNumbers(a);setBlockNumbers(b);
-        List<String> rules=plans();
+        List<String> rules=allPlans();
         rules.removeIf(x->{String[] f=x.split("[|]",-1);return f.length==12&&!f[1].isEmpty()&&canonical(f[1]).equals(key);});
         plans(rules);
     }

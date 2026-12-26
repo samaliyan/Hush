@@ -118,6 +118,11 @@ public final class MainActivity extends Screen {
         stats.addView(stat(getString(R.string.stat_week), vault.sum("removed",7)), weight());
         stats.addView(stat(getString(R.string.stat_total), vault.countSince(0)), weight());
         status.addView(stats);
+        String summary=(Lang.persian(this)?"۳۰ روز  ":"30 days  ")+vault.sum("removed",30)+"   ·   "+
+                (Lang.persian(this)?"در صف  ":"Pending  ")+vault.delayCount()+"   ·   "+(Lang.persian(this)?"بررسی  ":"Review  ")+vault.waiting();
+        status.addView(ui.text(summary,13,ui.sub,Ui.REGULAR),ui.matchWrap(8));
+        long checked=prefs.p.getLong("last_check",0);
+        if(checked>0)status.addView(ui.text((Lang.persian(this)?"بررسی موفق  ":"Last successful check  ")+when(checked),12,ui.sub,Ui.REGULAR));
         content.addView(status, ui.matchWrap(14));
 
         // ---- warning when removing was refused
@@ -285,6 +290,7 @@ public final class MainActivity extends Screen {
 
     /** Called before a rule is switched on: it applies to texts that arrive from now on. */
     private void fromNow() {
+        SettingsLog.save(this,"Settings");
         Cleaner.startFromNow(getApplicationContext());
     }
 

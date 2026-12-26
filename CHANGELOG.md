@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3
+
+- Protect mixed Persian and English service messages before advertising and manual filters. Review wins over automatic removal. Match equivalent phone formats consistently.
+- Manage rule priorities, conflicts, profiles, category preferences, settings history and repeated campaigns in Advanced controls.
+- Reschedule or cancel pending removals, reopen grouped decisions and inspect unresolved restores without losing the backup.
+- See last successful checks, decision evidence, historical thresholds and local sender outcomes. Adjust privacy, automatic lock and retention settings.
+- Add Android 8 through 16 coverage on seven emulator versions and exercise a 250,000-row synthetic inbox.
+
 ## 2.2
 
 - Verify each restored copy against its own SMS row. Keep ambiguous operations for review. Protect paused messages and recognize reused inbox IDs.

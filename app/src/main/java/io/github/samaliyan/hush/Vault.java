@@ -75,16 +75,43 @@ final class Vault extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE rules_used(code TEXT PRIMARY KEY,n INTEGER,at INTEGER)");
         db.execSQL("CREATE TABLE decisions(id INTEGER PRIMARY KEY,code TEXT,action TEXT,at INTEGER)");
         db.execSQL("CREATE TABLE journal(id INTEGER PRIMARY KEY,name TEXT,at INTEGER,settings TEXT)");
+        db.execSQL("CREATE TABLE variants(pattern TEXT PRIMARY KEY,variant TEXT,kind TEXT)");
+        db.execSQL("CREATE INDEX variant_lookup ON variants(variant,kind)");
+        db.execSQL("CREATE TABLE keep_undo(sms INTEGER PRIMARY KEY,stamp INTEGER,sub INTEGER,digest TEXT,at INTEGER)");
         db.execSQL("CREATE TABLE votes(id INTEGER PRIMARY KEY,pattern TEXT,vote INTEGER,at INTEGER)");
         db.execSQL("ALTER TABLE history ADD COLUMN actual TEXT");
         db.execSQL("ALTER TABLE history ADD COLUMN category TEXT");
     }
-    static String shape(String body){return pattern("",body);}
+    static String shape(String body){
+        String text=URL.matcher(Rules.normalizeText(body)).replaceAll(" link ").replaceAll("[0-9]+","#").replaceAll("[\\p{Punct}،؛]+"," ");
+        java.util.Set<String> terms=new java.util.TreeSet<>();
+        for(String term:text.split("\\s+"))if(term.length()>1&&!java.util.Arrays.asList("از","در","به","با","برای","the","and").contains(term))terms.add(term);
+        return MessageIdentity.fingerprint(domain(body),terms.isEmpty()?Rules.normalizeText(body):String.join(" ",terms));
+    }
     boolean held(String body){return settings.p.getBoolean("hold_"+shape(body),false);}
     boolean repeated(String sender,String body){
         try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM campaigns WHERE shape=? AND at>?",
                 new String[]{shape(body),Long.toString(System.currentTimeMillis()-604800000L)})){
             return c.moveToFirst()&&c.getInt(0)>=2;
+        }
+    }
+    static final ThreadLocal<Long> group=new ThreadLocal<>();
+    void reopen(SmsStore store,long groupId){
+        SQLiteDatabase db=getWritableDatabase();
+        try(Cursor c=db.rawQuery("SELECT sms,stamp,sub,digest FROM keep_undo WHERE at=?",new String[]{Long.toString(groupId)})){
+            while(c.moveToNext()){
+                List<SmsStore.Msg> found=store.byId(c.getLong(0));
+                if(found==null||found.isEmpty())continue;
+                SmsStore.Msg m=found.get(0);
+                if(c.getLong(1)!=m.date||c.getInt(2)!=m.sub||!identity(m)[3].equals(c.getString(3)))continue;
+                db.beginTransaction();
+                try{
+                    enqueue(m,settings.at(settings.rules(),this,m,false,settings.plans()));
+                    db.delete("kept_rows",SAME,identity(m));
+                    db.delete("keep_undo",SAME,identity(m));
+                    db.setTransactionSuccessful();
+                }finally{db.endTransaction();}
+            }
         }
     }
     void protectRow(SmsStore.Msg m){
@@ -340,9 +367,12 @@ final class Vault extends SQLiteOpenHelper {
     void purge() {
         long now = System.currentTimeMillis();
         SQLiteDatabase db = getWritableDatabase();
+        db.execSQL("DELETE FROM variants WHERE pattern NOT IN (SELECT pattern FROM feedback)");
         db.delete("removed", "pinned=0 AND pending=0 AND restore_base<0 AND removed_at < ?", new String[]{Long.toString(now - settings.retention() * 86_400_000L)});
-        db.delete("history","at<?",new String[]{Long.toString(now-90*86400000L)});
-        db.delete("delay","due<?",new String[]{Long.toString(now-86400000L)});
+        long cutoff=now-settings.p.getLong("history_days",90)*86400000L;
+        for(String table:new String[]{"history","campaigns","decisions","votes","journal","keep_undo"})
+            db.delete(table,"at<?",new String[]{Long.toString(cutoff)});
+        settings.p.edit().putLong("last_cleanup",now).apply();
         db.delete("undo","touched<?",new String[]{Long.toString(now-180*86400000L)});
         db.delete("feedback","touched<?",new String[]{Long.toString(now-180*86400000L)});
         db.delete("daily", "day < ?", new String[]{Long.toString(today() - 89)});
@@ -529,7 +559,14 @@ final class Vault extends SQLiteOpenHelper {
         if (settings.muted(sender)) return 0;
         try (Cursor c = getReadableDatabase().rawQuery("SELECT balance,touched,stamps FROM feedback WHERE pattern=? AND disabled=0",
                 new String[]{pattern(sender,body,settings.splitSim()?sub:-1)})) {
-            return c.moveToFirst() ? effect(c.getInt(0),c.getLong(1),c.getString(2)) : 0;
+            if(c.moveToFirst())return effect(c.getInt(0),c.getLong(1),c.getString(2));
+        }
+        // Similarity can reduce the score, never promote automatic deletion.
+        if(!settings.p.getBoolean("variants",true))return 0;
+        String variant=MessageIdentity.fingerprint(Prefs.canonical(sender)+"|"+(settings.splitSim()?sub:-1),shape(body));
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT balance,touched,stamps FROM variants JOIN feedback USING(pattern) WHERE variant=? AND kind=? AND disabled=0 ORDER BY touched DESC LIMIT 1",
+                new String[]{variant,Rules.protectedPart(body).name()})){
+            return c.moveToFirst()?Math.max(-10,Math.min(0,effect(c.getInt(0),c.getLong(1),c.getString(2)))):0;
         }
     }
 
@@ -537,6 +574,7 @@ final class Vault extends SQLiteOpenHelper {
     static final ThreadLocal<Boolean> suppress=new ThreadLocal<>();
     void learn(String sender,String body,int vote,int sub) {
         if(Boolean.TRUE.equals(suppress.get()))return;
+        if(Rules.protectedPart(body)!=Rules.Category.UNKNOWN||Rules.risk(body))return;
         if (!settings.learning() || settings.muted(sender)) return;
         try { updatePattern(sender,body,vote,sub); }
         catch (RuntimeException unavailable) { android.util.Log.w("Hush","Could not save local feedback"); }
@@ -549,6 +587,8 @@ final class Vault extends SQLiteOpenHelper {
         long now = System.currentTimeMillis();
         db.execSQL("INSERT OR IGNORE INTO feedback(pattern,balance,touched,sender,domain,sub) VALUES(?,0,?,?,?,?)",
                 new Object[]{key,now,sender==null?"":sender,domain(body),slot});
+        db.execSQL("INSERT OR REPLACE INTO variants VALUES(?,?,?)",new Object[]{key,
+                MessageIdentity.fingerprint(Prefs.canonical(sender)+"|"+slot,shape(body)),Rules.protectedPart(body).name()});
         vote(db,key,vote,now);
     }
     private void vote(SQLiteDatabase db,String key,int vote,long now){
@@ -556,6 +596,8 @@ final class Vault extends SQLiteOpenHelper {
         if(own)db.beginTransaction();
         try{
         db.delete("undo",null,null);
+        db.execSQL("INSERT INTO votes(pattern,vote,at) VALUES(?,?,?)",new Object[]{key,vote,now});
+        db.execSQL("DELETE FROM votes WHERE id IN (SELECT id FROM votes WHERE pattern=? ORDER BY id DESC LIMIT -1 OFFSET 30)",new Object[]{key});
         db.execSQL("INSERT INTO undo SELECT * FROM feedback WHERE pattern=?",new Object[]{key});
         db.execSQL("UPDATE feedback SET positives=positives+?, negatives=negatives+? WHERE pattern=? AND disabled=0",
             new Object[]{vote>0?1:0,vote<0?1:0,key});
@@ -583,6 +625,7 @@ final class Vault extends SQLiteOpenHelper {
     void undo(){
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try{
+            db.execSQL("DELETE FROM votes WHERE id=(SELECT MAX(id) FROM votes WHERE pattern IN (SELECT pattern FROM undo))");
             db.execSQL("INSERT OR REPLACE INTO feedback SELECT * FROM undo WHERE votes>0");
             db.execSQL("DELETE FROM feedback WHERE pattern IN (SELECT pattern FROM undo WHERE votes=0)");
             db.delete("undo",null,null);db.setTransactionSuccessful();
@@ -612,6 +655,8 @@ final class Vault extends SQLiteOpenHelper {
         try(Cursor c=db.rawQuery("SELECT sender FROM feedback WHERE pattern=?",new String[]{key})) {
             if(c.moveToFirst()) sender=c.getString(0);
         }
+        db.delete("variants","pattern=?",new String[]{key});
+        db.delete("votes","pattern=?",new String[]{key});
         db.delete("undo","pattern=?",new String[]{key});
         db.delete("feedback","pattern=?",new String[]{key});
         if(sender!=null && settings.muted(sender)) {
@@ -623,6 +668,8 @@ final class Vault extends SQLiteOpenHelper {
 
     void forget() {
         for (PatternInfo item:patterns()) if(settings.muted(item.sender)) settings.mute(item.sender,false);
+        getWritableDatabase().delete("variants",null,null);
+        getWritableDatabase().delete("votes",null,null);
         getWritableDatabase().delete("undo",null,null);
         getWritableDatabase().delete("feedback", null, null);
     }
@@ -657,9 +704,65 @@ final class Vault extends SQLiteOpenHelper {
         return result;
     }
 
+    void event(SmsStore.Msg m,String action){
+        if(!settings.p.getBoolean("history_enabled",true))return;
+        try{
+            getWritableDatabase().execSQL("INSERT INTO decisions(code,action,at) VALUES(?,?,?)",
+                new Object[]{MessageIdentity.fingerprint(m.sender,""),action,System.currentTimeMillis()});
+        }catch(RuntimeException ignored){}
+    }
+    void observe(String sender,String body,int sub,Rules.Assessment a){
+        long now=System.currentTimeMillis();
+        SQLiteDatabase db=getWritableDatabase();
+        if(settings.p.getBoolean("history_enabled",true)&&!Prefs.shield(a)&&a.action!=Rules.Action.KEEP){
+            db.execSQL("INSERT INTO campaigns VALUES(?,?,?)",new Object[]{shape(body),MessageIdentity.fingerprint(sender,""),now});
+        }
+        if(settings.p.getBoolean("history_enabled",true)&&!a.rule.isEmpty())db.execSQL("INSERT OR REPLACE INTO rules_used VALUES(?,COALESCE((SELECT n FROM rules_used WHERE code=?),0)+1,?)",
+            new Object[]{a.rule,a.rule,now});
+        history(sender,sub,a);
+    }
     void history(String sender,int sub,Rules.Assessment a){
-        getWritableDatabase().execSQL("INSERT INTO history(sender,sub,kind,at) VALUES(?,?,?,?)",
-            new Object[]{sender,sub,a.action.name(),System.currentTimeMillis()});
+        if(!settings.p.getBoolean("history_enabled",true))return;
+        getWritableDatabase().execSQL("INSERT INTO history(sender,sub,kind,at,actual,category) VALUES(?,?,?,?,?,?)",
+            new Object[]{sender,sub,a.action.name(),System.currentTimeMillis(),
+                settings.trial()?"TRIAL":!settings.enabled()||settings.protectedSims().contains(sub)?"KEEP":
+                a.action!=Rules.Action.REMOVE?a.action.name():settings.delay()<0?"REVIEW":settings.delay()>0?"DELAY":"CANDIDATE",a.category.name()});
+    }
+    int delayCount(){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM delay",null)){return c.moveToFirst()?c.getInt(0):0;}
+    }
+    List<SmsStore.Msg> due(SmsStore store,long now){
+        List<String[]> refs=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT sms,stamp,sub,digest FROM delay WHERE due<=? ORDER BY due LIMIT 100",
+                new String[]{Long.toString(now)})){
+            while(c.moveToNext())refs.add(new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3)});
+        }
+        List<SmsStore.Msg> result=new ArrayList<>();
+        if(refs.isEmpty())return result;
+        java.util.Map<Long,SmsStore.Msg> found=store.batchRows(refs);
+        if(found==null)return null;
+        for(String[] ref:refs){
+            SmsStore.Msg m=found.get(Long.parseLong(ref[0]));
+            if(m!=null&&java.util.Arrays.equals(identity(m),ref))result.add(m);
+            else getWritableDatabase().delete("delay",SAME,ref);
+        }
+        return result;
+    }
+    long nextDelay(){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT due FROM delay ORDER BY due LIMIT 1",null)){
+            return c.moveToFirst()?Math.max(1000,c.getLong(0)-System.currentTimeMillis()):-1;
+        }
+    }
+    void postpone(SmsStore.Msg m,long ms){
+        String[] ref=identity(m);
+        getWritableDatabase().execSQL("UPDATE delay SET due=? WHERE "+SAME,
+            new Object[]{System.currentTimeMillis()+ms,ref[0],ref[1],ref[2],ref[3]});
+    }
+    void closeAmbiguous(long id){
+        getWritableDatabase().execSQL("UPDATE removed SET pinned=1,restore_base=-1,receipt=-1 WHERE _id=? AND restore_base>=0",new Object[]{id});
+    }
+    boolean delayed(SmsStore.Msg m){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM delay WHERE "+SAME,identity(m))){return c.moveToFirst();}
     }
     long defer(SmsStore.Msg m,long ms){
         String[] ref=identity(m);
@@ -671,7 +774,10 @@ final class Vault extends SQLiteOpenHelper {
         return ms;
     }
     void cancelDelay(SmsStore.Msg m){getWritableDatabase().delete("delay",SAME,identity(m));}
-    void clearReport() { getWritableDatabase().delete("history",null,null); getWritableDatabase().delete("daily", null, null); }
+    void clearHistory(){
+        for(String t:new String[]{"history","campaigns","decisions","rules_used"})getWritableDatabase().delete(t,null,null);
+    }
+    void clearReport() { clearHistory(); getWritableDatabase().delete("daily", null, null); }
 
     void simulate(SmsStore.Msg m, Rules.Assessment a) {
         getWritableDatabase().execSQL("INSERT OR IGNORE INTO simulation VALUES(?,?,?,?,?,?)",
@@ -724,6 +830,8 @@ final class Vault extends SQLiteOpenHelper {
                 record("confirmed");
                 learn(m.sender,m.body,1,m.sub);
             }
+            settings.p.edit().putLong("last_removed",System.currentTimeMillis()).apply();
+            event(m,"REMOVED");
             record("removed");
             record("reason."+reason);
             db.setTransactionSuccessful();
@@ -735,7 +843,10 @@ final class Vault extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             protectRow(m);
+            if(group.get()!=null)db.execSQL("INSERT OR REPLACE INTO keep_undo VALUES(?,?,?,?,?)",
+                new Object[]{m.id,m.date,m.sub,identity(m)[3],group.get()});
             resolve(m);
+            event(m,"KEPT");
             record("saved");
             learn(m.sender,m.body,-1,m.sub);
             db.setTransactionSuccessful();
@@ -768,6 +879,7 @@ final class Vault extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             if(!delete(i.id)) return false;
+            settings.p.edit().putLong("last_restored",System.currentTimeMillis()).apply();
             record("restored");
             learn(i.sender,i.body,-1,i.sub);
             db.setTransactionSuccessful();

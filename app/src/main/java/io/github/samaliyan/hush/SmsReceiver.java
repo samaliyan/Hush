@@ -51,6 +51,7 @@ public final class SmsReceiver extends BroadcastReceiver {
         SmsStore store = new SmsStore(c);
         Context t = Lang.wrap(c);
         String from = sender == null ? t.getString(R.string.unknown_sender) : Lang.sender(t, sender);
+        if(prefs.p.getBoolean("mask_sender",false))from="••••";
         String sim = Lang.sim(t, sub) + "\n";
         boolean excluded = prefs.protectedSims().contains(sub);
         SmsStore.Contact contact = store.contact(sender);
@@ -62,7 +63,8 @@ public final class SmsReceiver extends BroadcastReceiver {
         if(decision.adjustment!=0 && decision.action!=prefs.rules().assess(sender,body,
                 contact==SmsStore.Contact.YES||contact==SmsStore.Contact.FAILED,Rules.normWords(prefs.reviewWords()),prefs.reviewAt(),prefs.removeAt(),()->0).action)
             vault.record("learned_change");
-        try { vault.history(sender,sub,decision); } catch(RuntimeException ignored) {}
+        try { vault.observe(sender,body,sub,decision); } catch(RuntimeException ignored) {}
+        if(decision.verdict.reason==Rules.Reason.SUSPICIOUS && (prefs.trial()||!prefs.enabled()))Notices.suspicious(c,from);
         if (prefs.trial() || (prefs.delay()!=0 && v.remove)) {
             if (prefs.soundForReal()) Alert.play(c);
             SweepJob.scheduleFollowUps(c);

@@ -71,6 +71,7 @@ public final class ReviewActivity extends Screen {
                     loading=true;rebuild();
                     Context app=getApplicationContext();
                     new Thread(()->{
+                        Vault.group.set(System.currentTimeMillis());
                         int done=0;
                         java.util.Set<String> seen=new java.util.HashSet<>();
                         for(Vault.Pending row:list) {
@@ -78,7 +79,7 @@ public final class ReviewActivity extends Screen {
                             try { if(Cleaner.decide(app,row.msg,remove)) done++; }
                             catch(RuntimeException ignored) { /* include in failure count */ }
                         }
-                        Vault.suppress.remove();
+                        Vault.suppress.remove();Vault.group.remove();
                         int n=done;
                         onUi(()->{
                             loading=false;selected.clear();
@@ -98,7 +99,7 @@ public final class ReviewActivity extends Screen {
                     .setMessage(getString(R.string.sender_future,m.sender))
                     .setPositiveButton(R.string.apply_choice,(a,b)->{
                         Cleaner.startFromNow(this);
-                        new Prefs(this).voteSender(m.sender,i==0);
+                        SettingsLog.save(this,"Sender");new Prefs(this).voteSender(m.sender,i==0);
                     }).setNegativeButton(R.string.cancel,null).show();
         }).show();
     }
@@ -160,7 +161,7 @@ public final class ReviewActivity extends Screen {
                 SmsStore.Msg m = item.msg;
                 LinearLayout card = ui.card();
                 android.widget.CheckBox box=new android.widget.CheckBox(this);
-                box.setText(m.sender==null?getString(R.string.unknown_sender):m.sender);
+                box.setText(m.sender==null?getString(R.string.unknown_sender):mask(m.sender));
                 box.setTextColor(ui.text);
                 box.setChecked(selected.contains(m.id));
                 box.setOnCheckedChangeListener((b,on)->{

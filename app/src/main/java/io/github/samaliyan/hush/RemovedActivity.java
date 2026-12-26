@@ -79,10 +79,10 @@ public final class RemovedActivity extends Screen {
             new AlertDialog.Builder(this, ui.dialogTheme())
                     .setTitle(R.string.delete_copies_ask)
                     .setMessage(R.string.delete_copies_text)
-                    .setPositiveButton(R.string.delete, (d, w) -> run(0, app -> {
+                    .setPositiveButton(R.string.delete, (d, w) -> verifyClear(()->run(0, app -> {
                         Cleaner.clearCopies(Vault.get(app), through);
                         return Lang.wrap(app).getString(R.string.copies_deleted);
-                    }))
+                    })))
                     .setNegativeButton(R.string.cancel, null)
                     .show();
         });
@@ -120,7 +120,7 @@ public final class RemovedActivity extends Screen {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout texts = ui.column();
-        TextView from = ui.text(i.sender.isEmpty() ? getString(R.string.unknown_sender) : i.sender, 15, ui.text, Ui.MEDIUM);
+        TextView from = ui.text(i.sender.isEmpty() ? getString(R.string.unknown_sender) : mask(i.sender), 15, ui.text, Ui.MEDIUM);
         from.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
         from.setTextAlignment(android.view.View.TEXT_ALIGNMENT_VIEW_START);
         texts.addView(from);

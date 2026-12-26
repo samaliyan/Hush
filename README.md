@@ -30,6 +30,18 @@ SIM protection excludes selected Android subscription IDs from automatic removal
 not slot numbers. If you replace a SIM or Android assigns a new ID, check your selections again.
 Manual cleanup remains available for excluded SIMs. Activity can be filtered by period and warnings. The app is in English and Persian.
 
+## Hush 2.3
+
+The filter examines message sections before promotional signals. Recognized sensitive, mixed and suspicious messages stay in the inbox. Review takes precedence over an automatic removal rule. These are local heuristics, so use **Advanced controls → Profiles and categories → Quarantine only** if you want to decide before deletion. Suspicious link warnings are not verdicts about a site's safety.
+
+Long-press a rule heading to reorder it. The rule menu also offers priority controls, copying, editing, toggling and preview. Preview compares sampled decisions, not actual deletions. Sender presets replace earlier exact-sender policies. Older broad rules can still be displayed in the rule list. Advanced settings history stores up to 40 local snapshots. A settings restore changes future behavior. Reopening kept groups and restoring deleted groups are separate actions and do not roll back training votes.
+
+The delay queue uses the original row identity and rechecks eligibility when due. Scheduling depends on Android. A clock delay is not guaranteed. If a restore was interrupted, use Recovery center to compare inbox counts. Closing an ambiguous operation retains a pinned backup. Check Messages before retrying to avoid another copy.
+
+Campaigns use local fingerprints of normalized words and hosts over seven days. Similarity can only lower an advertising score. Sender history can be switched off and past records cleared separately. History retention options are 1, 7, 30 and 90 days. Settings snapshots and training have their own clear controls. Settings transfer accepts 2.2 and 2.3 files, previews counts and transfers active rules. Device-specific settings, profiles and SMS are not transferred.
+
+The Android 15 job runs the full SMS suite. API 26, 29, 31, 33, 34 and 36 run compatibility checks. JVM tests include synthetic message variants, interrupted restores and pressure tests up to 250,000 rows. They do not measure accuracy on personal inboxes.
+
 ## Advanced controls in 2.2
 
 Open **Advanced controls** under Messages. Prioritized rules match sender, number prefix, text, domain, subscription ID, score, local hour, link presence and original decision. Separate alternative phrases with commas. The preview checks up to 1,250 recent inbox rows and counts conflicting outcomes in that sample. The first matching rule applies after protected decisions. Confidence labels are heuristics. They are not measured probabilities.

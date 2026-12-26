@@ -203,6 +203,7 @@ public final class RulesActivity extends Screen {
     }
 
     private void fromNow() {
+        SettingsLog.save(this,"Rule");
         Cleaner.startFromNow(getApplicationContext());
     }
 

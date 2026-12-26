@@ -27,11 +27,30 @@ abstract class Screen extends Activity {
 
     private static int visible;
     private static boolean unlocked;
+    static void relock(){unlocked=false;}
+    private static long hiddenAt;
+    private Runnable pendingClear;
+    void verifyClear(Runnable run){
+        if(!new Prefs(this).p.getBoolean("lock",false)){run.run();return;}
+        android.content.Intent intent=getSystemService(android.app.KeyguardManager.class).createConfirmDeviceCredentialIntent("Hush",null);
+        if(intent!=null){pendingClear=run;startActivityForResult(intent,823);}
+    }
+    private final android.content.BroadcastReceiver screenOff=new android.content.BroadcastReceiver(){
+        @Override public void onReceive(android.content.Context c,android.content.Intent intent){
+            if(android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())&&new Prefs(c).p.getBoolean("lock",false)){
+                unlocked=false;hiddenAt=0;finishAffinity();
+            }
+        }
+    };
+    @Override protected void onDestroy(){
+        unregisterReceiver(screenOff);super.onDestroy();
+    }
     private boolean prompting;
 
     @Override protected void onStart(){
         super.onStart();
-        visible++;
+        if(visible++==0&&hiddenAt!=0&&android.os.SystemClock.elapsedRealtime()-hiddenAt>=new Prefs(this).p.getLong("lock_ms",0))unlocked=false;
+        hiddenAt=0;
         Prefs prefs=new Prefs(this);
         if(prefs.p.getBoolean("hide",false)||prefs.p.getBoolean("lock",false))
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
@@ -62,13 +81,18 @@ abstract class Screen extends Activity {
         }
     }
     @Override protected void onStop(){
-        if(--visible==0&&!isChangingConfigurations())unlocked=false;
+        if(--visible==0&&!isChangingConfigurations())hiddenAt=android.os.SystemClock.elapsedRealtime();
         super.onStop();
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
+        if(request==823){
+            Runnable action=pendingClear;pendingClear=null;
+            if(result==RESULT_OK&&action!=null){unlocked=true;hiddenAt=0;action.run();}
+            return;
+        }
         if(request!=822)return;
-        prompting=false;
+        prompting=false;hiddenAt=0;
         if(result!=RESULT_OK){finishAffinity();return;}
         unlocked=true;
         scroll.setVisibility(android.view.View.VISIBLE);
@@ -76,6 +100,7 @@ abstract class Screen extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        registerReceiver(screenOff,new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),android.content.Context.RECEIVER_NOT_EXPORTED);
         getWindow().getDecorView().setLayoutDirection(getResources().getConfiguration().getLayoutDirection());
         ui = new Ui(this);
         ui.applyWindow(this);
@@ -151,10 +176,17 @@ abstract class Screen extends Activity {
                 && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
     }
 
+    String mask(String sender){return new Prefs(this).p.getBoolean("mask_sender",false)?"••••":sender;}
+    String categoryLabel(Rules.Category category){
+        return Lang.persian(this)?new String[]{"احراز هویت","بانک","سفارش","تحویل","پزشکی","دولتی","پرداخت","شخصی","تبلیغ","ترکیبی","مشکوک","ناشناخته"}[category.ordinal()]:category.name();
+    }
     TextView preview(String body,int size,int color,int lines){
         boolean hide=new Prefs(this).p.getBoolean("hide",false);
         TextView text=ui.messageText(hide?"••••":body,size,color,lines);
-        if(hide)text.setOnClickListener(v->text.setText("••••".contentEquals(text.getText())?body:"••••"));
+        if(hide)text.setOnClickListener(v->{
+            text.setText("••••".contentEquals(text.getText())?body:"••••");
+            text.postDelayed(()->text.setText("••••"),10000);
+        });
         return text;
     }
 
@@ -170,7 +202,7 @@ abstract class Screen extends Activity {
         text.append(Lang.persian(this)?new String[]{"اطمینان کم","اطمینان متوسط","اطمینان زیاد"}[a.confidence()]:
                 new String[]{"Low confidence","Medium confidence","High confidence"}[a.confidence()]).append("\n");
         text.append(getString(R.string.bands,a.reviewThreshold<0?p.reviewAt():a.reviewThreshold,a.removeThreshold<0?p.removeAt():a.removeThreshold));
-        text.append("\n").append(a.category).append(" · ").append(a.original).append(" → ").append(a.action);
+        text.append("\n").append(categoryLabel(a.category)).append(" · ").append(a.original).append(" → ").append(a.action);
         if(!a.rule.isEmpty())text.append(" #").append(a.rule);
         new android.app.AlertDialog.Builder(this,ui.dialogTheme()).setTitle(R.string.explain)
                 .setMessage(text).setPositiveButton(android.R.string.ok,null).show();
