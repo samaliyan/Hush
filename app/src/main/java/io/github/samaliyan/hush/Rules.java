@@ -58,12 +58,24 @@ final class Rules {
 
     enum Action { KEEP, REVIEW, REMOVE }
 
+    private static final Pattern SHIELD = Pattern.compile(
+            "(?:واریز|برداشت|انتقال|مانده|موجودی)\\s*(?:مبلغ|از|به|وجه|حساب|کارت|شبا).{0,70}[0-9]"
+            +"|(?:کد|رمز)\\s*(?:تحویل|مرسوله|دریافت بسته|بازیابی|پیگیری|رهگیری|ورود|یکبار مصرف).{0,40}[0-9a-z]{3}"
+            +"|(?:recovery|pickup|delivery|authentication|backup|reset|security)\\s+(?:code|pin)\\b"
+            +"|(?:your order|parcel|shipment).{0,50}(?:shipped|delivered|dispatched|in transit)"
+            +"|(?:نوبت|ویزیت|جواب آزمایش|نسخه الکترونیک|بیمه نامه|پرونده قضایی|ابلاغیه).{0,60}(?:ثبت شد|آماده|تایید|صادر|[0-9]{3})");
+
     static final class Assessment {
         final Action action;
         final Verdict verdict;
         final int score, adjustment;
         int[] parts = new int[8];
         int raw;
+        int confidence() {
+            if(action==Action.REVIEW) return 0;
+            if(score==0 || score>=85 && adjustment==0) return 2;
+            return 1;
+        }
         Assessment evidence(int[] values, int sum) { parts = values; raw = sum; return this; }
         Assessment(Action action, Reason reason, int score, int adjustment) {
             this.action = action;
@@ -252,6 +264,7 @@ final class Rules {
         boolean unsubscribe = hasUnsubscribe(num, text, lines, promo);
         if (OFFICIAL.matcher(text).find()) return keep(foreignLink(text) ? Reason.SUSPICIOUS : Reason.CODE_OR_BANK);
         if (isCodeOrBank(text, promo)) return keep(Reason.CODE_OR_BANK);
+        if (SHIELD.matcher(text).find()) return keep(Reason.SERVICE);
         if ((unsubscribe || (adLines && isAdLine(num)) || promo > 0 || !blockWords.isEmpty() || !blockNumbers.isEmpty())
                 && (CONFIRMATION.matcher(text).find() || RECEIPT.matcher(text).find())) return keep(Reason.SERVICE);
         if (!num.isEmpty() ? startsWithAny(num, blockNumbers) : matchesExact(blockNames, name)) return remove(Reason.BLOCKED_SENDER);

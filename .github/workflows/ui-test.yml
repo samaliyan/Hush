@@ -22,7 +22,7 @@ jobs:
       matrix:
         # API 29 runs compatibility smoke checks. API 35 runs the full suite.
         # Android 15, the phone's own version (the Android 14 emulator's launcher hangs on the GitHub runners)
-        api: [29, 35]
+        api: [29, 33, 35]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

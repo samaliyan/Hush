@@ -25,6 +25,39 @@ abstract class Screen extends Activity {
         super.attachBaseContext(Lang.wrap(base));
     }
 
+    private static int visible;
+    private static boolean unlocked;
+    private boolean prompting;
+
+    @Override protected void onStart(){
+        super.onStart();
+        visible++;
+        Prefs prefs=new Prefs(this);
+        if(prefs.p.getBoolean("hide",false)||prefs.p.getBoolean("lock",false))
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        if(prefs.p.getBoolean("lock",false)&&!unlocked){
+            getWindow().getDecorView().setVisibility(android.view.View.INVISIBLE);
+            if(prompting)return;
+            prompting=true;
+            android.app.KeyguardManager manager=getSystemService(android.app.KeyguardManager.class);
+            android.content.Intent prompt=manager.createConfirmDeviceCredentialIntent("Hush",null);
+            if(prompt==null){finishAffinity();return;}
+            startActivityForResult(prompt,822);
+        }
+    }
+    @Override protected void onStop(){
+        if(--visible==0&&!isChangingConfigurations())unlocked=false;
+        super.onStop();
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=822)return;
+        prompting=false;
+        if(result!=RESULT_OK){finishAffinity();return;}
+        unlocked=true;
+        getWindow().getDecorView().setVisibility(android.view.View.VISIBLE);
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().getDecorView().setLayoutDirection(getResources().getConfiguration().getLayoutDirection());
@@ -111,6 +144,8 @@ abstract class Screen extends Activity {
         text.append(getString(R.string.totals,a.raw,a.score)).append("\n")
                 .append(getString(Lang.reason(a.verdict.reason))).append("\n");
         Prefs p=new Prefs(this);
+        text.append(Lang.persian(this)?new String[]{"اطمینان کم","اطمینان متوسط","اطمینان زیاد"}[a.confidence()]:
+                new String[]{"Low confidence","Medium confidence","High confidence"}[a.confidence()]).append("\n");
         text.append(getString(R.string.bands,p.reviewAt(),p.removeAt()));
         new android.app.AlertDialog.Builder(this,ui.dialogTheme()).setTitle(R.string.explain)
                 .setMessage(text).setPositiveButton(android.R.string.ok,null).show();
@@ -119,8 +154,8 @@ abstract class Screen extends Activity {
     void explain(SmsStore.Msg m) {
         Prefs p=new Prefs(this);
         SmsStore.Contact contact=new SmsStore(this).contact(m.sender);
-        Rules.Assessment decision=p.assess(p.rules(),Vault.get(this),m.sender,m.body,
-                contact==SmsStore.Contact.YES || contact==SmsStore.Contact.FAILED,m.sub);
+        Rules.Assessment decision=p.at(p.rules(),Vault.get(this),m,
+                contact==SmsStore.Contact.YES || contact==SmsStore.Contact.FAILED,p.plans());
         if (Vault.get(this).protectedSms(m) || p.legacyRestored(m))
             decision=new Rules.Assessment(Rules.Action.KEEP, Rules.Reason.PROTECTED,0,0);
         explain(decision);

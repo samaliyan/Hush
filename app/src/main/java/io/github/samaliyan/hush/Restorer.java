@@ -49,7 +49,16 @@ final class Restorer {
                 int before=vault.prepareRestore(i,matches);
                 if(before<0) continue;
                 vault.protect(i);
-                if ((matches>before || (matches==before && store.restore(i))) && vault.finishRestore(i)) {
+                if (!vault.confirmed(i,store)) {
+                    if(matches!=before) continue; // ambiguous prior insert: retain the copy
+                    long row=store.restore(i);
+                    if(row<0) {
+                        vault.getWritableDatabase().execSQL("UPDATE removed SET restore_base=-1 WHERE _id=? AND receipt<0",new Object[]{i.id});
+                        continue;
+                    }
+                    vault.receipt(i,row);
+                }
+                if (vault.confirmed(i,store) && vault.finishRestore(i)) {
                     prefs.addRemoved(-1);
                     ok++;
                 }

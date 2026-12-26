@@ -59,7 +59,11 @@ public final class SmsReceiver extends BroadcastReceiver {
         Rules.Assessment decision = prefs.assess(prefs.rules(), vault, sender, body,
                 contact == SmsStore.Contact.YES || contact == SmsStore.Contact.FAILED, sub);
         Rules.Verdict v = decision.verdict;
-        if (prefs.trial()) {
+        if(decision.adjustment!=0 && decision.action!=prefs.rules().assess(sender,body,
+                contact==SmsStore.Contact.YES||contact==SmsStore.Contact.FAILED,Rules.normWords(prefs.reviewWords()),prefs.reviewAt(),prefs.removeAt(),()->0).action)
+            vault.record("learned_change");
+        try { vault.history(sender,sub,decision); } catch(RuntimeException ignored) {}
+        if (prefs.trial() || (prefs.delay()!=0 && v.remove)) {
             if (prefs.soundForReal()) Alert.play(c);
             SweepJob.scheduleFollowUps(c);
             return;

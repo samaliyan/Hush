@@ -55,6 +55,21 @@ public final class SweepJob extends JobService {
         }
     }
 
+    static void wake(Context c,long ms){
+        try {
+            JobScheduler js=c.getSystemService(JobScheduler.class);
+            if(js==null)return;
+            JobInfo previous=js.getPendingJob(7022);
+            long due=System.currentTimeMillis()+ms;
+            if(previous!=null && previous.getExtras().getLong("due")>System.currentTimeMillis()
+                    && previous.getExtras().getLong("due")<=due)return;
+            android.os.PersistableBundle options=new android.os.PersistableBundle();
+            options.putLong("due",due);
+            js.schedule(new JobInfo.Builder(7022,new ComponentName(c,SweepJob.class))
+                    .setMinimumLatency(ms).setOverrideDeadline(ms+15000).setExtras(options).setPersisted(true).build());
+        } catch(RuntimeException ignored){ /* periodic sweep remains active */ }
+    }
+
     static void scheduleFollowUps(Context c) {
         try {
             JobScheduler js = c.getSystemService(JobScheduler.class);

@@ -21,7 +21,7 @@ final class Vault extends SQLiteOpenHelper {
         long id, source;
         String sender, body, reason;
         long date, removedAt, sent;
-        int sub, read, seen, pending, restoreBase;
+        int sub, read, seen, pending, restoreBase, pinned;
     }
 
     private static Vault instance;
@@ -32,7 +32,7 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     private Vault(Context c) {
-        super(c, "vault.db", null, 6);
+        super(c, "vault.db", null, 7);
         settings = new Prefs(c);
     }
 
@@ -45,9 +45,11 @@ final class Vault extends SQLiteOpenHelper {
         upgradeCopies(db);
         createInsights(db);
         upgradeSafety(db);
+        upgradeSeven(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
+        if(oldV<7 && newV>=7 && oldV>=6) upgradeSeven(db);
         if (oldV < 2) createActivity(db);
         if (oldV < 3) {
             db.execSQL("ALTER TABLE removed ADD COLUMN batch INTEGER NOT NULL DEFAULT 0");
@@ -58,9 +60,17 @@ final class Vault extends SQLiteOpenHelper {
         if (oldV < 5 && newV >= 5) createInsights(db);
         if (oldV < 6 && newV >= 6) {
             upgradeSafety(db);
+            if(newV>=7) upgradeSeven(db);
             // Old ad snippets may contain sensitive text. Keep titles and timestamps only.
             db.execSQL("UPDATE activity SET detail=''");
         }
+    }
+
+    private static void upgradeSeven(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE removed ADD COLUMN receipt INTEGER NOT NULL DEFAULT -1");
+        db.execSQL("ALTER TABLE removed ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("CREATE TABLE delay (sms INTEGER PRIMARY KEY,stamp INTEGER,digest TEXT,sub INTEGER,due INTEGER)");
+        db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY,sender TEXT,sub INTEGER,kind TEXT,at INTEGER)");
     }
 
     private static void upgradeSafety(SQLiteDatabase db) {
@@ -230,10 +240,10 @@ final class Vault extends SQLiteOpenHelper {
         return items("batch = ? AND _id > ?", new String[]{Long.toString(batch), Long.toString(afterId)}, "_id", limit);
     }
 
-    private List<Item> items(String where, String[] args, String order, int limit) {
+    List<Item> items(String where, String[] args, String order, int limit) {
         List<Item> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id", "sender", "body", "date", "reason", "removed_at", "sent", "sub", "was_read", "seen", "source", "pending", "restore_base"},
-                where, args, null, null, order, Integer.toString(limit))) {
+        try (Cursor c = getReadableDatabase().query("removed", new String[]{"_id", "sender", "body", "date", "reason", "removed_at", "sent", "sub", "was_read", "seen", "source", "pending", "restore_base","pinned"},
+                where, args, null, null, order, limit==0?null:Integer.toString(limit))) {
             while (c.moveToNext()) {
                 Item i = new Item();
                 i.id = c.getLong(0);
@@ -249,6 +259,7 @@ final class Vault extends SQLiteOpenHelper {
                 i.source = c.getLong(10);
                 i.pending = c.getInt(11);
                 i.restoreBase = c.getInt(12);
+                i.pinned=c.getInt(13);
                 out.add(i);
             }
         }
@@ -287,14 +298,16 @@ final class Vault extends SQLiteOpenHelper {
     }
 
     void clear(long through) {
-        getWritableDatabase().delete("removed", "pending=0 AND restore_base<0 AND _id <= ?", new String[]{Long.toString(through)});
+        getWritableDatabase().delete("removed", "pinned=0 AND pending=0 AND restore_base<0 AND _id <= ?", new String[]{Long.toString(through)});
     }
 
     /** Deletes expired copies and activity entries older than 30 days. */
     void purge() {
         long now = System.currentTimeMillis();
         SQLiteDatabase db = getWritableDatabase();
-        db.delete("removed", "pending=0 AND restore_base<0 AND removed_at < ?", new String[]{Long.toString(now - settings.retention() * 86_400_000L)});
+        db.delete("removed", "pinned=0 AND pending=0 AND restore_base<0 AND removed_at < ?", new String[]{Long.toString(now - settings.retention() * 86_400_000L)});
+        db.delete("history","at<?",new String[]{Long.toString(now-90*86400000L)});
+        db.delete("delay","due<?",new String[]{Long.toString(now-86400000L)});
         db.delete("feedback","touched<?",new String[]{Long.toString(now-180*86400000L)});
         db.delete("daily", "day < ?", new String[]{Long.toString(today() - 89)});
         db.delete("activity", "time < ?", new String[]{Long.toString(now - 30 * 24L * 3600_000L)});
@@ -355,7 +368,10 @@ final class Vault extends SQLiteOpenHelper {
         for(String[] ref:refs) {
             checkedSms=Long.parseLong(ref[0]);
             SmsStore.Msg row=live.get(checkedSms);
-            if(row==null || !java.util.Arrays.equals(identity(row),ref))
+            if(row==null || !java.util.Arrays.equals(identity(row),ref) || settings.protectedSims().contains(row.sub)
+                    || settings.rules().check(row.sender,row.body,false).reason==Rules.Reason.ALLOWED_SENDER
+                    || settings.rules().check(row.sender,row.body,false).reason==Rules.Reason.ALLOWED_WORD
+                    || store.contact(row.sender)==SmsStore.Contact.YES)
                 getWritableDatabase().delete("review",SAME,ref);
         }
         if(refs.size()<64) checkedSms=0;
@@ -445,9 +461,9 @@ final class Vault extends SQLiteOpenHelper {
         long now = System.currentTimeMillis();
         db.execSQL("INSERT OR IGNORE INTO feedback(pattern,balance,touched,sender,domain,sub) VALUES(?,0,?,?,?,?)",
                 new Object[]{key,now,sender==null?"":sender,domain(body),slot});
-        db.execSQL("UPDATE feedback SET balance=MAX(-3,MIN(3,(CASE WHEN touched<? THEN 0 ELSE balance END)+?)),"
+        db.execSQL("UPDATE feedback SET balance=MAX(-3,MIN(3,(CASE WHEN touched<? THEN 0 WHEN touched<? THEN balance/4 WHEN touched<? THEN balance/2 WHEN touched<? THEN balance*3/4 ELSE balance END)+?)),"
                 + "votes=votes+1,touched=? WHERE pattern=? AND disabled=0",
-                new Object[]{now-180*86400000L,vote,now,key});
+                new Object[]{now-180*86400000L,now-90*86400000L,now-60*86400000L,now-30*86400000L,vote,now,key});
         db.execSQL("DELETE FROM feedback WHERE rowid IN (SELECT rowid FROM feedback ORDER BY touched DESC,rowid DESC LIMIT -1 OFFSET 2000)");
     }
 
@@ -518,7 +534,21 @@ final class Vault extends SQLiteOpenHelper {
         return result;
     }
 
-    void clearReport() { getWritableDatabase().delete("daily", null, null); }
+    void history(String sender,int sub,Rules.Assessment a){
+        getWritableDatabase().execSQL("INSERT INTO history(sender,sub,kind,at) VALUES(?,?,?,?)",
+            new Object[]{sender,sub,a.action.name(),System.currentTimeMillis()});
+    }
+    long defer(SmsStore.Msg m,long ms){
+        String[] ref=identity(m);
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT due FROM delay WHERE "+SAME,ref)){
+            if(c.moveToFirst())return c.getLong(0)-System.currentTimeMillis();
+        }
+        getWritableDatabase().execSQL("INSERT OR REPLACE INTO delay(sms,stamp,sub,digest,due) VALUES(?,?,?,?,?)",
+            new Object[]{m.id,m.date,m.sub,ref[3],System.currentTimeMillis()+ms});
+        return ms;
+    }
+    void cancelDelay(SmsStore.Msg m){getWritableDatabase().delete("delay",SAME,identity(m));}
+    void clearReport() { getWritableDatabase().delete("history",null,null); getWritableDatabase().delete("daily", null, null); }
 
     void simulate(SmsStore.Msg m, Rules.Assessment a) {
         getWritableDatabase().execSQL("INSERT OR IGNORE INTO simulation VALUES(?,?,?,?,?)",
@@ -592,6 +622,18 @@ final class Vault extends SQLiteOpenHelper {
         }
     }
 
+    boolean confirmed(Item i,SmsStore store) {
+        long row;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT receipt FROM removed WHERE _id=?",new String[]{Long.toString(i.id)})){
+            if(!c.moveToFirst() || (row=c.getLong(0))<0) return false;
+        }
+        List<SmsStore.Msg> found=store.byId(row);
+        return found!=null && !found.isEmpty() && Cleaner.same(found.get(0),i.sender,i.body,i.date,i.sub);
+    }
+    void receipt(Item i,long row) {
+        getWritableDatabase().execSQL("UPDATE removed SET receipt=? WHERE _id=?",new Object[]{row,i.id});
+    }
+
     boolean finishRestore(Item i) {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
@@ -618,9 +660,7 @@ final class Vault extends SQLiteOpenHelper {
                 m.id=i.source; m.sender=i.sender; m.body=i.body; m.date=i.date; m.sub=i.sub;
                 finishRemoval(i.id,m,i.reason);
             } else {
-                int count=store.matches(i);
-                if(count>i.restoreBase) finishRestore(i);
-                else if(count>=0) getWritableDatabase().execSQL("UPDATE removed SET restore_base=-1 WHERE _id=?",new Object[]{i.id});
+                if(confirmed(i,store)) finishRestore(i);
             }
         }
     }

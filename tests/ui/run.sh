@@ -69,7 +69,7 @@ expect_kept() {
   inbox | grep -qF -- "$1" && log "ok: kept '$1'" || fail "'$1' was removed (should be kept)"
 }
 
-if [ "$API" -eq 29 ]; then
+if [ "$API" -ne 35 ]; then
   set -e
   adb install -r "$APK"
   adb shell pm grant "$PKG" android.permission.READ_SMS
@@ -88,7 +88,23 @@ if [ "$API" -eq 29 ]; then
   tap "Dry run"
   expect "Start dry run"
   shot api29_dry_run
-  log "API 29 smoke checks complete"
+  back
+  scroll_top
+  scroll_to "Advanced controls"
+  tap "Advanced controls"
+  expect "Rule builder"
+  tap "Rule builder"
+  expect "Create rule"
+  back
+  tap "Removal delay"
+  expect "Manual confirmation"
+  back
+  tap "Backup manager"
+  expect "Search and filter"
+  back
+  tap "Health check"
+  expect "Check database"
+  log "API $API smoke checks complete"
   exit "$FAILS"
 fi
 log "API $API"

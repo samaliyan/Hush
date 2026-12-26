@@ -186,6 +186,9 @@ public final class MainActivity extends Screen {
         msgs.addView(ui.divider());
         msgs.addView(ui.row(getString(R.string.trial),getString(prefs.trial()?R.string.trial_results:R.string.trial_hint),null,
                 v -> startActivity(new Intent(this,TrialActivity.class))));
+        msgs.addView(ui.row(Lang.persian(this)?"کنترل پیشرفته":"Advanced controls",
+                Lang.persian(this)?"قوانین، تأخیر، فرستنده‌ها و سلامت برنامه":"Rules, delay, senders and health",null,
+                v->startActivity(new Intent(this,ControlActivity.class))));
         content.addView(msgs);
 
         // ---- settings
@@ -315,7 +318,7 @@ public final class MainActivity extends Screen {
     }
 
     private void chooseRetention(Prefs prefs) {
-        int[] days = {7, 14, 30};
+        int[] days = {7, 14, 30, 60, 90};
         String[] options = new String[days.length];
         int current = 0;
         for (int i = 0; i < days.length; i++) {

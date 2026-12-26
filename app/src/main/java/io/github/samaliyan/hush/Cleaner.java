@@ -106,7 +106,8 @@ final class Cleaner {
     static void startFromNow(Context c) {
         Prefs prefs = new Prefs(c);
         long now = Math.max(System.currentTimeMillis(),prefs.activeSince()+1);
-        prefs.setActive(now, new SmsStore(c).maxId());
+        SmsStore snapshot=new SmsStore(c);
+        prefs.setActive(now,snapshot.maxId(),Math.max(now,snapshot.latestDate()));
         synchronized (KEPT) {
             KEPT.clear();
         }
@@ -166,7 +167,7 @@ final class Cleaner {
                     if (KEPT.contains(seen)) continue;
                 }
             }
-            Rules.Assessment decision = prefs.assess(rules, vault, m.sender, m.body, false, m.sub);
+            Rules.Assessment decision = prefs.at(rules,vault,m,false,prefs.plans());
             Rules.Verdict v = decision.verdict;
             boolean simulate = remember && prefs.trial();
             if (decision.action == Rules.Action.KEEP) {
@@ -214,6 +215,14 @@ final class Cleaner {
                 }
                 continue;
             }
+            if(remember && prefs.delay()!=0){
+                if(prefs.delay()<0){
+                    vault.enqueue(m,decision);
+                    continue;
+                }
+                long wait=vault.defer(m,prefs.delay());
+                if(wait>0){ SweepJob.wake(c,wait);continue; }
+            }
             out.add(new Found(m, v));
         }
         return out;
@@ -241,6 +250,7 @@ final class Cleaner {
             Vault vault = Vault.get(c);
             vault.reconcile(store);
             vault.syncQueue(store);
+            if(store.canRead())prefs.p.edit().putLong("last_check",System.currentTimeMillis()).apply();
             if(!prefs.enabled() && prefs.pauseUntil()>System.currentTimeMillis()) {
                 long id=store.maxId();
                 if(id>prefs.baselineId()) prefs.setActive(System.currentTimeMillis(),id);
@@ -260,7 +270,7 @@ final class Cleaner {
             // when the newest page contains nothing but retained texts.
             for (int page = 0; page < (maxWaitMs < 0 ? 4 : 1); page++) {
                 if (!prefs.enabled() || prefs.activeSince() != since) break;
-                List<SmsStore.Msg> msgs = store.after(baseline, before, AUTO_ROWS);
+                List<SmsStore.Msg> msgs = store.after(baseline, prefs.baselineDate(), before, AUTO_ROWS);
                 if (msgs == null) break;
                 long next = msgs.size() < AUTO_ROWS ? Long.MAX_VALUE : msgs.get(msgs.size() - 1).id;
                 msgs.removeIf(m -> m.date < since - LATE_DELIVERY_MS);
@@ -384,7 +394,7 @@ final class Cleaner {
             SmsStore.Msg fresh=current.get(0);
             Found f = new Found(fresh,candidate.verdict);
             if (candidate.verdict.reason != Rules.Reason.REVIEW) {
-                Rules.Assessment a=prefs.assess(prefs.rules(),vault,fresh.sender,fresh.body,false,fresh.sub);
+                Rules.Assessment a=prefs.at(prefs.rules(),vault,fresh,false,prefs.plans());
                 if(!a.verdict.remove || contactProtects(store.contact(fresh.sender),a.verdict,fresh.sender)
                         || prefs.legacyRestored(fresh)) continue;
             } else if(!vault.pending(fresh)) continue;
@@ -410,6 +420,7 @@ final class Cleaner {
             long epoch = prefs.activeSince();
             switch (store.delete(f.msg, () -> !prefs.trial() && (since == 0 || (prefs.enabled() && prefs.activeSince() == since && prefs.accepts(f.msg))))) {
                 case REMOVED:
+                    vault.cancelDelay(f.msg);
                     prefs.releaseBaseline(f.msg.id, epoch);
                     if (previous >= 0) vault.delete(previous);
                     r.bodies.add(f.msg.body);

@@ -11,7 +11,11 @@ final class Prefs {
     private static final String FILE = "hush";
     /** Read-change-write of a value is done under this one lock (every caller makes its own Prefs). */
     private static final Object LOCK = new Object();
-    private final SharedPreferences p;
+    final SharedPreferences p;
+    long delay(){return p.getLong("delay",0);}
+    List<String> plans(){return lines("plans");}
+    void plans(List<String> value){setLines("plans",value);}
+
 
     Prefs(Context c) {
         p = c.getApplicationContext().getSharedPreferences(FILE, Context.MODE_PRIVATE);
@@ -31,7 +35,7 @@ final class Prefs {
 
     int retention() { return (int) p.getLong("retention_days", 7); }
     void setRetention(int days) {
-        if (days != 7 && days != 14 && days != 30) throw new IllegalArgumentException();
+        if (days != 7 && days != 14 && days != 30 && days != 60 && days != 90) throw new IllegalArgumentException();
         p.edit().putLong("retention_days", days).apply();
     }
 
@@ -65,7 +69,7 @@ final class Prefs {
         long end = pauseUntil();
         if (end <= 0 || m.date >= end) return false;
         long start = p.getLong("pause_start",0);
-        if (start < end && m.date < start) return false;
+        if (start < end) return m.date >= start; // Identical later deliveries cannot release earlier rows.
         long received = p.getLong("last_delivery_time",0);
         return received < end || System.currentTimeMillis() - received > 60000
                 || !p.getString("last_delivery","").equals(MessageIdentity.fingerprint(m.sender,m.body));
@@ -144,8 +148,56 @@ final class Prefs {
     }
 
     Rules.Assessment assess(Rules rules, Vault vault, String sender, String body, boolean contact, int sub) {
-        return rules.assess(sender, body, contact, Rules.normWords(reviewWords()), reviewAt(), removeAt(),
+        Rules.Assessment base=rules.assess(sender, body, contact, Rules.normWords(reviewWords()), reviewAt(), removeAt(),
                 () -> learning() ? vault.adjustment(sender, body, sub) : 0);
+        return apply(base,sender,body,sub,System.currentTimeMillis(),plans());
+    }
+
+    static boolean shield(Rules.Assessment a){
+        switch(a.verdict.reason){
+            case CONTACT: case CODE_OR_BANK: case SERVICE: case SUSPICIOUS: case PROTECTED:
+            case ALLOWED_SENDER: case ALLOWED_WORD: return true;
+            default:return false;
+        }
+    }
+
+    Rules.Assessment at(Rules rules,Vault vault,SmsStore.Msg m,boolean contact,List<String> plans){
+        Rules.Assessment base=rules.assess(m.sender,m.body,contact,Rules.normWords(reviewWords()),reviewAt(),removeAt(),
+            ()->learning()?vault.adjustment(m.sender,m.body,m.sub):0);
+        return apply(base,m.sender,m.body,m.sub,m.date,plans);
+    }
+
+    // action, sender, prefix, any term, excluded term, domain, SIM, score, start, end, link, type
+    static Rules.Assessment apply(Rules.Assessment a,String sender,String body,int sim,long date,List<String> plans){
+        if(shield(a)||plans.isEmpty())return a;
+        String t=Rules.normalizeText(body), from=Rules.normalizeText(sender==null?"":sender);
+        for(String plan:plans){
+            String[] f=plan.split("\\|",-1);
+            if(f.length!=12)continue;
+            try {
+                if(!f[1].isEmpty()&&!from.equals(Rules.normalizeText(f[1])))continue;
+                if(!f[2].isEmpty()&&!Rules.normalizeNumber(sender).startsWith(f[2]))continue;
+                if(!f[3].isEmpty()&&!matches(t,f[3]) || !f[4].isEmpty()&&matches(t,f[4]))continue;
+                if(!f[5].isEmpty()&&!java.util.Arrays.asList(Vault.domain(body).split(", ")).contains(f[5]))continue;
+                if(!f[6].isEmpty()&&Integer.parseInt(f[6])!=sim)continue;
+                if(!f[7].isEmpty()&&a.score<Integer.parseInt(f[7]))continue;
+                if(!f[8].isEmpty()){
+                    java.util.Calendar now=java.util.Calendar.getInstance(); now.setTimeInMillis(date);
+                    int h=now.get(java.util.Calendar.HOUR_OF_DAY),lo=Integer.parseInt(f[8]),hi=Integer.parseInt(f[9]);
+                    if(lo<=hi?h<lo||h>hi:h<lo&&h>hi)continue;
+                }
+                if(!f[10].isEmpty()&&Vault.domain(body).isEmpty())continue;
+                if(!f[11].isEmpty()&&!a.action.name().equals(f[11]))continue;
+                Rules.Action action=Rules.Action.valueOf(f[0]);
+                return new Rules.Assessment(action,action==Rules.Action.KEEP?Rules.Reason.ALLOWED_WORD:
+                    action==Rules.Action.REVIEW?Rules.Reason.REVIEW:Rules.Reason.BLOCKED_WORD,a.score,a.adjustment).evidence(a.parts,a.raw);
+            } catch(IllegalArgumentException invalid){continue;}
+        }
+        return a;
+    }
+    private static boolean matches(String t,String list){
+        for(String term:list.split("[،,]"))if(!term.trim().isEmpty()&&t.contains(Rules.normalizeText(term.trim())))return true;
+        return false;
     }
 
     Rules rules() {
@@ -224,10 +276,12 @@ final class Prefs {
         }
     }
 
-    void setActive(long since, long baselineId) {
+    long baselineDate() { return p.getLong("baseline_date",Long.MAX_VALUE); }
+    void setActive(long since,long baselineId) { setActive(since,baselineId,Long.MAX_VALUE); }
+    void setActive(long since, long baselineId,long date) {
         synchronized (LOCK) {
             p.edit().putLong("active_since", baselineId < 0 ? 0 : since)
-                    .putLong("baseline_id", baselineId).remove("scan_before").apply();
+                    .putLong("baseline_date",date).putLong("baseline_id", baselineId).remove("scan_before").apply();
         }
     }
 

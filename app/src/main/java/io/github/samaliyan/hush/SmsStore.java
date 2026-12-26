@@ -102,9 +102,13 @@ final class SmsStore {
     }
 
     /** Null is an unavailable provider, distinct from an empty page. */
-    List<Msg> after(long id, long before, int limit) {
-        return queryPage("_id > ? AND _id < ?",
-                new String[]{Long.toString(id), Long.toString(before)}, "_id DESC", limit);
+    long latestDate() {
+        List<Msg> rows=queryPage(null,null,"date DESC",1);
+        return rows==null?Long.MAX_VALUE:rows.isEmpty()?0:rows.get(0).date;
+    }
+    List<Msg> after(long id,long date,long before,int limit) {
+        return queryPage("(_id > ? OR date > ?) AND _id < ?",
+                new String[]{Long.toString(id),Long.toString(date),Long.toString(before)}, "_id DESC", limit);
     }
 
     /** -1 means the baseline could not be established. Zero is a verified empty inbox. */
@@ -245,7 +249,7 @@ final class SmsStore {
         }
     }
 
-    boolean restore(Vault.Item i) {
+    long restore(Vault.Item i) {
         try {
             ContentValues v = new ContentValues();
             v.put(Telephony.Sms.ADDRESS, i.sender);
@@ -256,9 +260,10 @@ final class SmsStore {
             v.put(Telephony.Sms.READ, i.read);
             v.put(Telephony.Sms.SEEN, i.seen);
             v.put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_INBOX);
-            return ctx.getContentResolver().insert(INBOX, v) != null;
+            Uri row=ctx.getContentResolver().insert(INBOX,v);
+            return row==null ? -1 : Long.parseLong(row.getLastPathSegment());
         } catch (RuntimeException unavailable) {
-            return false;
+            return -1;
         }
     }
 
