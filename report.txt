@@ -1,0 +1,20 @@
+[ui] shot api29_home
+[ui] ok: sees 'Hush'
+[ui] ok: sees 'Search, filter and select'
+[ui] shot api29_queue
+[ui] ok: sees 'Start dry run'
+[ui] shot api29_dry_run
+[ui] ok: sees 'Rule builder'
+[ui] ok: sees 'Create rule'
+[ui] ok: sees 'Manual confirmation'
+[ui] ok: sees 'Search and filter'
+[ui] ok: sees 'Check database'
+[ui] ok: sees 'Current / previous period'
+[ui] ok: sees 'App lock'
+[ui] ok: sees 'Encrypted export'
+[ui] ok: sees 'Balanced'
+[ui] ok: sees 'Repeat ads only'
+[ui] ok: sees 'Check operations'
+[ui] ok: sees 'Campaigns'
+[ui] ok: sees 'Undo message removals'
+[ui] API 34 smoke checks complete
